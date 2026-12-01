@@ -1,5 +1,5 @@
 import {test,expect} from '@playwright/test'
-import {readdirSync} from 'node:fs'
+import {readFileSync,readdirSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 const images=fileURLToPath(new URL('../../../data/images/',import.meta.url))
 const photo=images+readdirSync(images).find(p=>p.endsWith('.jpg'))
@@ -92,4 +92,50 @@ test('a failed destination request offers a retry and keeps the report blocked',
   await expect(page.getByText('City of Gainesville', {exact: true})).toBeVisible()
   await page.getByLabel('I reviewed the photo').check()
   await expect(page.getByRole('button', {name: 'Prepare Report', exact: true})).toBeEnabled()
+})
+
+test('confirmed location and live observations compose without another model run',async({page})=>{
+ let analyses=0
+ page.on('request',r=>{if(r.method()==='POST'&&/\/analysis$/.test(new URL(r.url()).pathname))analyses++})
+ await locate(page)
+ await page.getByLabel('I understand the models may be wrong').check()
+ await page.getByRole('button',{name:'Analyze photo',exact:true}).click()
+ await expect(page.getByRole('button',{name:'Analyze again'})).toBeEnabled()
+ const original=await page.getByLabel('Issue description').inputValue()
+ const description='A circular depression is visible in the asphalt beside a square metal cover. The depression has irregular edges and contains loose fragments. Cracks extend across the surrounding pavement. The cover sits within a lighter rectangular patch immediately to the left of the depression.'
+ await page.getByLabel('Issue description').fill(description)
+ const preview=page.getByLabel('Combined report preview')
+ await expect(preview).toHaveText(`At SE 7th Avenue near the intersection: ${description}`)
+ const notes='It is next to the library entrance. I noticed it this morning.'
+ await page.getByLabel('Your observations').fill(notes)
+ await expect(preview).toHaveText(`At SE 7th Avenue near the intersection: ${description}\n\nThe reporter states: "${notes}"`)
+ await expect(page.getByLabel('Issue category')).toHaveValue('pothole')
+ expect(analyses).toBe(1)
+ await page.getByLabel('Your observations').fill('')
+ await expect(preview).toHaveText(`At SE 7th Avenue near the intersection: ${description}`)
+ await page.getByLabel('Your observations').fill(notes)
+ await page.getByRole('button',{name:'Location',exact:false}).click()
+ await page.getByLabel('Describe the location').fill('SE 7th Avenue beside the library')
+ await page.getByRole('button',{name:'Confirm location'}).click()
+ await expect(preview).toHaveText(`At SE 7th Avenue beside the library: ${description}\n\nThe reporter states: "${notes}"`)
+ expect(analyses).toBe(1)
+ await page.getByRole('button',{name:'Analyze again'}).click()
+ await expect(page.getByRole('button',{name:'Analyze again'})).toBeEnabled()
+ await expect(page.getByLabel('Issue description')).toHaveValue(description)
+ await expect(page.getByLabel('Your observations')).toHaveValue(notes)
+ await expect(page.getByText(original,{exact:false,selector:'.suggestions p'})).toBeVisible()
+ expect(analyses).toBe(2)
+ await page.getByRole('button',{name:'Continue to review'}).click()
+ await expect(page.locator('#report-text')).toContainText(`The reporter states: "${notes}"`)
+ await page.getByLabel('I reviewed the photo').check()
+ await page.getByRole('button',{name:'Prepare Report',exact:true}).click()
+ await expect(page.getByRole('heading',{name:'Report Prepared',exact:true})).toBeVisible()
+ const downloading=page.waitForEvent('download')
+ await page.getByRole('link',{name:'Download text',exact:true}).click()
+ const path=await (await downloading).path()
+ const report=readFileSync(path!,'utf8')
+ expect(report.split(notes)).toHaveLength(2)
+ expect(report.split('The reporter states:')).toHaveLength(2)
+ expect(report).toContain(`At SE 7th Avenue beside the library: ${description}`)
+ expect(analyses).toBe(2)
 })

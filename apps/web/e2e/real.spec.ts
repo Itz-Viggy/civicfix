@@ -22,14 +22,15 @@ const analysisWait = externalServer ? 1050000 : 65000
 
 test.skip(process.env.CIVICFIX_E2E_REAL !== '1', 'Requires the real local model workers')
 
-test.beforeEach(async ({page, request}) => {
+test.beforeEach(async ({page, request}, testInfo) => {
   test.setTimeout(externalServer ? 1800000 : 180000)
   const api = process.env.CIVICFIX_E2E_BASE_URL || 'http://127.0.0.1:8000'
   await expect.poll(async () => {
     const response = await request.get(api + '/api/v1/capabilities')
     if (!response.ok()) return false
     const caps = await response.json()
-    return caps.simulated === false && caps.classifier.status === 'ready' && caps.description.status === 'ready'
+    return caps.simulated === false && caps.classifier.status === 'ready'
+      && (testInfo.tags.includes('@classifier') || caps.description.status === 'ready')
   }, {timeout: externalServer ? 650000 : 125000}).toBe(true)
 
   await page.route('https://tile.openstreetmap.org/**', route => route.abort())
@@ -170,13 +171,36 @@ test('downtown pin asks for the affected road and resolves after correction', as
   await page.screenshot({path: testInfo.outputPath('corrected-prepared.png'), fullPage: true})
 })
 
+test('close category scores keep the damaged sign available for resident review', {tag: '@classifier'}, async ({page}) => {
+  await upload(page, resolve(root, 'data/images/commons-4c4c4bc5e0.jpg'))
+  await page.getByRole('button', {name: 'Analyze photo', exact: true}).click()
+  await expect(page.getByLabel('Issue category')).toHaveValue('damaged_sign', {timeout: analysisWait})
+  const draft = await currentDraft(page)
+  expect(draft.analysis?.classifier?.result).toMatchObject({
+    outcome: 'supported', predicted_category: 'damaged_sign', close_alternative: 'broken_streetlight',
+  })
+  await expect(page.getByText(/also resembles the “Broken streetlight” category/)).toBeVisible()
+  await expect(page.getByRole('button', {name: 'Replace photo'})).toHaveCount(0)
+  await page.getByLabel('Issue description').fill('A section of the circular road sign is missing.')
+  const reason = page.getByLabel('Reason for manual confirmation')
+  if (!await reason.isVisible()) await page.getByText('Resolve uncertainty or complete manually', {exact: true}).click()
+  await reason.fill('I checked the sign in the photo.')
+  await page.getByRole('button', {name: 'Confirm my category and description'}).click()
+  await page.getByRole('button', {name: 'Continue to review'}).click()
+  const prepare = page.getByRole('button', {name: 'Prepare Report', exact: true})
+  await expect(prepare).toBeDisabled()
+  await page.getByLabel(/confirm “Damaged sign” is the correct category/).check()
+  await prepare.click()
+  await expect(page.getByRole('heading', {name: 'Report Prepared', exact: true})).toBeVisible()
+})
+
 for (const {file, outcome, title, explanation} of [
   {file: 'astronaut.png', outcome: 'unsupported', title: 'No supported civic issue found',
     explanation: 'Choose a photo showing a pothole'},
   {file: 'blurred-pavement.jpg', outcome: 'unclear', title: 'The issue is unclear',
     explanation: 'Upload a sharper, well-lit photo'},
 ]) {
-  test(`${outcome} photo stops at real classification`, async ({page}, testInfo) => {
+  test(`${outcome} photo stops at real classification`, {tag: '@classifier'}, async ({page}, testInfo) => {
     const reportCalls: string[] = []
     page.on('request', request => {
       const path = new URL(request.url()).pathname
