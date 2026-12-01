@@ -4,6 +4,7 @@ from io import BytesIO
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape, quoteattr
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from .report_text import compose_report
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
@@ -115,10 +116,9 @@ def render_pdf(report, photo):
         paragraph(f'Prepared {prepared:%B} {prepared.day}, {prepared.year}', DETAIL),
         Spacer(1, 16), location_box, Spacer(1, 16),
         KeepTogether([paragraph('ISSUE PHOTO', LABEL), IssuePhoto(photo)]), Spacer(1, 16),
-        CondPageBreak(48), paragraph('ISSUE DESCRIPTION', LABEL), paragraph(report['description']),
+        CondPageBreak(48), paragraph('ISSUE DESCRIPTION', LABEL),
+        paragraph(compose_report(report['description'], report['user_observations'], location)),
     ]
-    if notes := report['user_observations']:
-        story.extend([Spacer(1, 13), CondPageBreak(48), paragraph('REPORTED OBSERVATIONS', LABEL), paragraph(notes)])
 
     agency = route['jurisdiction']
     channel = route['destination_name']
