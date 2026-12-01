@@ -1,0 +1,26 @@
+{
+  "version": "app-clip-review-v2",
+  "minimum_similarity": 0.22,
+  "minimum_category_margin": 0.012,
+  "minimum_rejection_margin": 0.02,
+  "unclear": [
+    "An out-of-focus blurry photograph with indistinct details.",
+    "A blurry close-up of pavement with no distinguishable details.",
+    "A dark or obstructed image of a road where the pavement condition cannot be seen.",
+    "A photograph of a streetlight in daylight with no visible damage.",
+    "A photo of water on a street with no visible source."
+  ],
+  "unsupported": [
+    "A portrait photograph of a person.",
+    "A photograph of a pet or wild animal.",
+    "A photograph of flowers or plants.",
+    "A photograph of a meal or food.",
+    "A photograph of the interior of a room.",
+    "A photograph of an ordinary indoor object.",
+    "A landscape photograph of mountains, trees, or sky.",
+    "A photograph of an intact paved road.",
+    "A photograph of an intact traffic sign.",
+    "A photograph of an intact fire hydrant with no visible leak.",
+    "A photograph of a trash can or waste bins in normal use."
+  ]
+}
