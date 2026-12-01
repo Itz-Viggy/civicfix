@@ -202,6 +202,10 @@ facts such as streetlight ownership, illegal dumping, or the cause of a
 problem. When the application cannot verify a required detail, it leaves the
 detail unresolved rather than presenting an unsupported claim.
 
+When two supported categories score closely, the app suggests the higher-scoring
+category and shows the runner-up. The resident can keep or change the category
+and confirms their selection during report review.
+
 The classifier can reject an unrelated photo or request a clearer view before
 generating a description. This decision uses model-specific similarity
 thresholds and can miss valid issues. A rejected draft needs a replacement
