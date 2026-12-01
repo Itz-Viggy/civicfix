@@ -54,6 +54,25 @@ def test_complete_real_storage_flow(client):
     assert d['prepared_revision'] is None
     assert mutate(client,d,'/prepare',{}).status_code==409
 
+def test_pdf_download_requires_an_owned_current_preparation(client):
+    d = analyzed(client, inputs(client))
+    path = f'/api/v1/drafts/{d["id"]}/prepared.pdf'
+    assert client.get(path).status_code == 409
+    d, _ = prepare(client, d)
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.headers['content-type'] == 'application/pdf'
+    assert response.headers['content-disposition'] == 'attachment; filename="civicfix-report.pdf"'
+    assert response.headers['cache-control'] == 'no-store'
+    assert response.content.startswith(b'%PDF-')
+    assert b'/Subtype /Image' in response.content
+    d = mutate(client, d, '', {'description': 'The issue was reviewed again.'}, 'patch').json()['draft']
+    assert client.get(path).status_code == 409
+    client.cookies.clear()
+    assert client.get(path).status_code == 401
+    client.post('/api/v1/session')
+    assert client.get(path).status_code == 404
+
 def test_ownership_csrf_and_uniform_deletion(client):
     d=inputs(client)
     assert client.patch(f'/api/v1/drafts/{d["id"]}',json={'description':'bad'},headers={'X-CSRF-Token':'bad'}).status_code==403
@@ -92,7 +111,7 @@ def test_manual_unresolved_and_copy(client):
     d=mutate(client,d,'/manual-resolution',{'reason':'I confirmed these details.','acknowledged':True}).json()['draft']
     d=mutate(client,d,'/destination',{}).json()['draft'];assert d['route']['status']=='unresolved'
     assert mutate(client,d,'/prepare',{}).status_code==409
-    response=client.get(f'/api/v1/drafts/{d["id"]}/draft.txt');assert 'Draft — not submitted' in response.text;assert 'User observation: I saw water flowing.' in response.text
+    response=client.get(f'/api/v1/drafts/{d["id"]}/draft.txt');assert 'Draft — not submitted' in response.text;assert 'The reporter states: "I saw water flowing."' in response.text
     assert client.get(f'/api/v1/drafts/{d["id"]}/prepared.txt').status_code==409
 
 def test_location_confirmation_and_accuracy_invalidation(client):
@@ -101,6 +120,26 @@ def test_location_confirmation_and_accuracy_invalidation(client):
     assert not d['location']['confirmed'];assert not d['eligibility']['can_analyze']
     assert mutate(client,d,'/location/confirm',{'confirmed':True}).status_code==409
     r=mutate(client,d,'',{'location':{**POINT,'latitude':91}},'patch');assert r.status_code==422
+
+def test_missing_road_data_is_a_retryable_destination_failure(client, monkeypatch, tmp_path):
+    from civicfix import routing
+    d = analyzed(client, inputs(client))
+    routing.street_index.cache_clear()
+    with monkeypatch.context() as patch:
+        patch.setattr(routing, 'DATA', tmp_path)
+        failed = mutate(client, d, '/destination', {})
+        assert failed.is_success
+        d = failed.json()['draft']
+        assert d['location']['confirmed']
+        assert d['route']['status'] == 'error'
+        assert d['route']['reason_codes'] == ['destination_lookup_failed']
+        assert d['route']['jurisdiction'] is None
+        assert not d['eligibility']['can_review']
+        saved = client.get(f'/api/v1/drafts/{d["id"]}').json()['draft']
+        assert saved['route'] == d['route']
+    resolved = mutate(client, d, '/destination', {}).json()['draft']
+    assert resolved['route']['jurisdiction'] == 'City of Gainesville'
+    assert resolved['eligibility']['can_review']
 
 def test_expiry_delete_and_files(client):
     d=inputs(client);s=client.app.state.store
@@ -147,6 +186,12 @@ def test_job_busy_cancel_delete_and_no_resurrection(tmp_path):
     c,m=controlled(tmp_path)
     try:
         d=inputs(c);r=mutate(c,d,'/analysis',{'acknowledged':True,'disclosure_version':'local-v1'});assert r.status_code==202;d=r.json()['draft'];job=r.json()['job']
+        path = feedback_url(d)
+        assert c.get(path).json() == {
+            'job_id': job['id'], 'classification': 'unavailable', 'description': 'unavailable', 'experience': 'open',
+        }
+        vote = {'kind': 'classification', 'job_id': job['id'], 'verdict': 'correct'}
+        assert c.post(path, json=vote).json()['error']['code'] == 'feedback_unavailable'
         assert mutate(c,d,'/analysis',{'acknowledged':True,'disclosure_version':'local-v1'}).status_code==409
         other=inputs(c);assert mutate(c,other,'/analysis',{'acknowledged':True,'disclosure_version':'local-v1'}).status_code==429
         assert c.delete(f'/api/v1/drafts/{d["id"]}').status_code==204;assert m.cancelled
@@ -185,6 +230,49 @@ def test_manual_completion_cannot_skip_ready_models(client):
     d=mutate(client,d,'',{'category':'pothole','description':'Pavement is missing.'},'patch').json()['draft']
     r=mutate(client,d,'/manual-resolution',{'reason':'I inspected it.','acknowledged':True})
     assert r.status_code==409 and r.json()['error']['code']=='analysis_attempt_required'
+
+@pytest.mark.parametrize('outcome', ['unsupported', 'unclear'])
+def test_classification_rejection_blocks_report_until_replacement(tmp_path, outcome):
+    from services.inference.manager import InferenceManager
+
+    class RejectOnce(InferenceManager):
+        async def analyze(self, image, on_stage=None):
+            result = await super().analyze(image, on_stage)
+            if not getattr(self, 'rejected', False):
+                self.rejected = True
+                result['classifier']['result'].update(outcome=outcome, predicted_category=None)
+                result.pop('description')
+            return result
+
+    with TestClient(create_app(tmp_path, mode='fixture', manager=RejectOnce('fixture'))) as c:
+        token = c.post('/api/v1/session', headers={'Origin': ORIGIN}).json()['csrf_token']
+        c.headers.update({'Origin': ORIGIN, 'X-CSRF-Token': token})
+        d = analyzed(c, inputs(c))
+        code = f'classification_{outcome}'
+        assert d['analysis']['status'] == 'rejected'
+        assert d['analysis']['reason_codes'] == [code]
+        assert d['analysis']['description'] is None
+        assert d['category'] is None and d['description'] == ''
+        assert not any(d['eligibility'][key] for key in ('can_analyze','can_review','can_prepare'))
+        path = f'/api/v1/drafts/{d["id"]}'
+        job = c.get(f'{path}/analysis/{d["analysis"]["job_id"]}').json()['job']
+        assert job['status'] == 'rejected' and job['description'] is None
+        assert c.get(f'{path}/draft.txt').json()['error']['code'] == 'photo_rejected'
+        assert mutate(c, d, '/analysis', {'acknowledged':True,'disclosure_version':'local-v1'}).status_code == 409
+        d = mutate(c, d, '', {'category':'pothole','description':'Pavement is missing.'}, 'patch').json()['draft']
+        d = mutate(c, d, '/destination', {}).json()['draft']
+        assert d['route']['status'] == 'resolved'
+        manual = mutate(c, d, '/manual-resolution', {'reason':'I checked.','acknowledged':True})
+        assert manual.status_code == 409 and manual.json()['error']['code'] == 'photo_rejected'
+        assert code in mutate(c, d, '/review', {'confirmed':True,'nonemergency_confirmed':True}).json()['error']['reason_codes']
+        assert code in mutate(c, d, '/prepare', {}).json()['error']['reason_codes']
+
+        replacement = c.put(f'{path}/photo', headers={'If-Match': f'"{d["revision"]}"'},
+                            files={'photo': ('replacement.png', jpeg('RGBA'), 'image/png')})
+        assert replacement.is_success
+        d = analyzed(c, replacement.json()['draft'])
+        assert d['analysis']['status'] == 'succeeded'
+        assert prepare(c, d)[1]['category'] == 'pothole'
 
 def test_failed_physical_delete_still_revokes_access(client,monkeypatch):
     from pathlib import Path
@@ -306,3 +394,413 @@ def test_prediction_metrics_only_count_committed_real_classifications(tmp_path, 
             'civicfix_classification_duration_seconds_count': expected,
             'civicfix_classification_duration_seconds_sum': .25 * expected,
         }
+
+
+def feedback_url(draft):
+    return f'/api/v1/drafts/{draft["id"]}/feedback'
+
+
+def test_feedback_votes_track_the_original_job(client):
+    d = analyzed(client, inputs(client))
+    job_id = d['analysis']['job_id']
+    url = feedback_url(d)
+    assert client.get(url).json() == {
+        'job_id': job_id, 'classification': 'open', 'description': 'open', 'experience': 'open',
+    }
+
+    d = mutate(client, d, '', {'category': 'damaged_sign'}, 'patch').json()['draft']
+    vote = {'kind': 'classification', 'job_id': job_id, 'verdict': 'incorrect', 'suggested_category': 'damaged_sign'}
+    first = client.post(url, json=vote)
+    assert first.status_code == 201 and first.json()['classification'] == 'submitted', first.text
+    assert client.post(url, json=vote).status_code == 200
+    assert client.post(url, json={**vote, 'suggested_category': 'leaking_hydrant'}).json()['error']['code'] == 'feedback_already_submitted'
+    assert client.post(url, json={'kind': 'description', 'job_id': job_id, 'verdict': 'helpful'}).status_code == 201
+    assert client.get(f'/api/v1/drafts/{d["id"]}').json()['draft'] == d
+
+    from sqlalchemy import select
+    from civicfix.storage import FeedbackRow
+    with client.app.state.store.session() as db:
+        stored = db.scalar(select(FeedbackRow).where(FeedbackRow.kind == 'classification'))
+        assert (stored.predicted_category, stored.suggested_category, stored.model_id, stored.simulated) == (
+            'pothole', 'damaged_sign', 'fixtures-v1', True,
+        )
+
+    next_run = analyzed(client, d)
+    expired_vote = client.post(url, json=vote)
+    assert expired_vote.status_code == 409 and expired_vote.json()['error']['code'] == 'feedback_target_changed'
+    assert client.get(url).json()['classification'] == 'open'
+    next_vote = {**vote, 'job_id': next_run['analysis']['job_id']}
+    assert client.post(url, json=next_vote).status_code == 201
+    assert client.get(url).json()['description'] == 'open'
+
+
+def test_feedback_validation_ownership_and_request_limits(client):
+    draft = analyzed(client, inputs(client))
+    url = feedback_url(draft)
+    classification = {'kind': 'classification', 'job_id': draft['analysis']['job_id'], 'verdict': 'incorrect'}
+    for invalid in (
+        {**classification, 'suggested_category': 'pothole'},
+        {**classification, 'suggested_category': 'unsupported'},
+        {**classification, 'verdict': 'correct', 'suggested_category': 'damaged_sign'},
+        {**classification, 'predicted_category': 'damaged_sign'},
+        {'kind': 'description', 'job_id': classification['job_id'], 'verdict': 'correct'},
+        {'kind': 'experience', 'rating': True},
+        {'kind': 'experience', 'rating': 6},
+        {'kind': 'experience', 'rating': '5'},
+        {'kind': 'experience', 'rating': 5, 'comment': 'a' * 501},
+        {'kind': 'experience', 'rating': 5, 'job_id': classification['job_id']},
+    ):
+        assert client.post(url, json=invalid).status_code == 422, invalid
+    assert client.post(url, json={'kind': 'experience', 'rating': 5, 'comment': 'a' * 8192}).status_code == 413
+    assert client.post(url, content=iter([b' ' * 4096, b' ' * 4096, b' '])).status_code == 413
+
+    assert client.post(url, json=classification, headers={'X-CSRF-Token': 'wrong'}).status_code == 403
+    assert client.post(url, json=classification, headers={'Origin': 'https://example.org'}).status_code == 403
+    empty_url = feedback_url(create(client))
+    assert client.get(empty_url).json()['classification'] == 'unavailable'
+    assert client.post(empty_url, json=classification).status_code == 409
+
+    client.cookies.clear()
+    assert client.get(url).status_code == 401
+    assert client.post(url, json=classification).status_code == 401
+    client.headers['X-CSRF-Token'] = client.post('/api/v1/session').json()['csrf_token']
+    assert client.get(url).status_code == 404
+    assert client.post(url, json=classification).status_code == 404
+
+
+def test_feedback_concurrent_retry_and_quota_reset(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    first_time = time.time()
+    client.app.state.clock = lambda: first_time
+    initial_url = feedback_url(create(client))
+    rating = {'kind': 'experience', 'rating': 4, 'comment': '  Text is easy to copy.  '}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        codes = list(pool.map(lambda _: client.post(initial_url, json=rating).status_code, range(2)))
+    assert sorted(codes) == [200, 201]
+
+    client.app.state.clock = lambda: first_time + 30
+    for _ in range(19):
+        assert client.post(feedback_url(create(client)), json=rating).status_code == 201
+
+    blocked_url = feedback_url(create(client))
+    blocked = client.post(blocked_url, json=rating)
+    assert blocked.status_code == 429 and blocked.headers['Retry-After'] == '86370'
+    assert client.post(initial_url, json={**rating, 'comment': rating['comment'].strip()}).status_code == 200
+    assert client.get(blocked_url).json()['experience'] == 'open'
+
+    client.app.state.clock = lambda: first_time + 86400
+    assert client.post(blocked_url, json=rating).status_code == 201
+
+
+def feedback_metric(client, name, **labels):
+    from prometheus_client.parser import text_string_to_metric_families
+    metrics = client.get('/metrics').text
+    return next(sample.value for family in text_string_to_metric_families(metrics)
+                for sample in family.samples
+                if sample.name == f'civicfix_feedback_{name}' and sample.labels == labels)
+
+
+@pytest.mark.parametrize('description_text', [None, '', 'A hole is visible in the street.'])
+def test_feedback_stage_eligibility_and_metrics(tmp_path, description_text):
+    from services.inference.manager import InferenceManager
+
+    class Results(ControlledManager):
+        async def analyze(self, image, on_stage=None):
+            result = await InferenceManager('fixture').analyze(image, on_stage)
+            result['classifier']['metadata'] = {'simulated': False, 'model_id': 'CLIP'}
+            if description_text is None:
+                result['description'] = {'status': 'error', 'error': {'code': 'model_unavailable'}}
+            else:
+                result['description']['metadata'] = {'simulated': False, 'model_id': 'Qwen'}
+                data = result['description']['result']
+                data['suggested_description'] = description_text
+                if not description_text:
+                    data.update(outcome='unclear', category_suggestion=None,
+                                clarification_reasons=[{'code': 'insufficient_visual_evidence'}])
+            return result
+
+    with TestClient(create_app(tmp_path, mode='real', manager=Results())) as c:
+        token = c.post('/api/v1/session', headers={'Origin': ORIGIN}).json()['csrf_token']
+        c.headers.update({'Origin': ORIGIN, 'X-CSRF-Token': token})
+        d = analyzed(c, inputs(c))
+        url = feedback_url(d)
+        job_id = d['analysis']['job_id']
+        result = c.get(url).json()
+        assert result['classification'] == 'open'
+        assert result['description'] == ('open' if description_text else 'unavailable')
+        v = {'kind': 'classification', 'job_id': job_id, 'verdict': 'incorrect', 'suggested_category': 'damaged_sign'}
+        assert c.post(url, json=v).status_code == 201
+        description = c.post(url, json={'kind': 'description', 'job_id': job_id, 'verdict': 'inaccurate'})
+        assert description.status_code == (201 if description_text else 409)
+        assert c.post(url, json={'kind': 'experience', 'rating': 5, 'comment': 'Private test comment'}).status_code == 201
+        assert feedback_metric(c, 'classification_votes', verdict='incorrect', predicted_category='pothole') == 1
+        assert feedback_metric(c, 'classification_corrections', predicted_category='pothole', suggested_category='damaged_sign') == 1
+        assert feedback_metric(c, 'description_votes', verdict='inaccurate') == bool(description_text)
+        assert feedback_metric(c, 'experience_ratings', rating='5') == 1
+        assert 'Private test comment' not in c.get('/metrics').text
+
+
+@pytest.mark.parametrize('disposition', ['clear', 'expire'])
+def test_feedback_upgrade_persistence_and_retention(tmp_path, disposition):
+    import json
+    import os
+    from pathlib import Path
+    import sqlite3
+    import subprocess
+    import sys
+
+    from sqlalchemy import select
+    from civicfix.feedback import FEEDBACK_RETENTION
+    from civicfix.storage import FeedbackRow, SessionRow
+
+    # Use the pre-feature schema to exercise the existing-volume upgrade path.
+    path = tmp_path / 'civicfix.sqlite3'
+    with sqlite3.connect(path) as db:
+        db.executescript("""
+            CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY);
+            INSERT INTO alembic_version VALUES ('0002');
+            CREATE TABLE sessions (id VARCHAR PRIMARY KEY, csrf VARCHAR NOT NULL, expires FLOAT NOT NULL);
+            INSERT INTO sessions VALUES ('previous', 'previous-csrf', 9999999999);
+            CREATE TABLE drafts (id VARCHAR PRIMARY KEY, owner VARCHAR NOT NULL REFERENCES sessions(id),
+                                 expires FLOAT NOT NULL, content TEXT NOT NULL);
+            CREATE TABLE photos (id VARCHAR PRIMARY KEY, draft_id VARCHAR NOT NULL REFERENCES drafts(id), key VARCHAR NOT NULL);
+            CREATE TABLE analysis_jobs (id VARCHAR PRIMARY KEY, draft_id VARCHAR NOT NULL REFERENCES drafts(id), content TEXT NOT NULL);
+        """)
+
+    class Results(ControlledManager):
+        async def analyze(self, image, on_stage=None):
+            from services.inference.manager import InferenceManager
+            result = await InferenceManager('fixture').analyze(image, on_stage)
+            result['classifier']['metadata']['simulated'] = False
+            return result
+
+    mode = 'real' if disposition == 'clear' else 'fixture'
+    first_time = time.time()
+    app = create_app(tmp_path, mode=mode, manager=Results())
+    app.state.clock = lambda: first_time
+    with TestClient(app) as c:
+        with app.state.store.session() as db:
+            assert db.get(SessionRow, 'previous').feedback_count == 0
+        token = c.post('/api/v1/session', headers={'Origin': ORIGIN}).json()['csrf_token']
+        headers = {'Origin': ORIGIN, 'X-CSRF-Token': token}
+        c.headers.update(headers)
+        cookie = c.cookies['civicfix_session']
+        d = analyzed(c, inputs(c))
+        url = feedback_url(d)
+        vote = {'kind': 'classification', 'job_id': d['analysis']['job_id'], 'verdict': 'correct'}
+        rating = {'kind': 'experience', 'rating': 5, 'comment': 'A useful feature.\nThanks!'}
+        for payload in (vote, rating):
+            assert c.post(url, json=payload).status_code == 201
+
+    restarted = create_app(tmp_path, mode=mode, manager=Results())
+    restarted.state.clock = lambda: first_time
+    with TestClient(restarted) as c:
+        c.headers.update(headers)
+        c.cookies.set('civicfix_session', cookie)
+        assert c.get(url).json()['experience'] == 'submitted'
+        assert c.post(url, json=vote).status_code == 200
+        assert feedback_metric(c, 'experience_ratings', rating='5') == (mode == 'real')
+        assert feedback_metric(c, 'classification_votes', verdict='correct', predicted_category='pothole') == (mode == 'real')
+
+        if disposition == 'clear':
+            assert c.delete(f'/api/v1/drafts/{d["id"]}').status_code == 204
+        else:
+            restarted.state.clock = lambda: first_time + 86400
+            c.portal.call(restarted.state.cleanup)
+        with restarted.state.store.session() as db:
+            rows = db.scalars(select(FeedbackRow)).all()
+            assert len(rows) == 2
+            assert all(row.draft_id is None and row.job_id is None for row in rows)
+        assert c.get(url).status_code in (401, 404)
+
+        script = Path(__file__).resolve().parents[3] / 'scripts' / 'review_feedback.py'
+        output = subprocess.check_output([sys.executable, str(script)], text=True,
+                                         env={**os.environ, 'CIVICFIX_DATA_DIR': str(tmp_path)})
+        if mode == 'real':
+            record = json.loads(output)
+            assert set(record) == {'date', 'rating', 'comment'}
+            assert record['comment'] == rating['comment']
+        else:
+            assert output == ''
+
+        restarted.state.clock = lambda: first_time + FEEDBACK_RETENTION
+        assert feedback_metric(c, 'experience_ratings', rating='5') == 0
+        c.portal.call(restarted.state.cleanup)
+        with restarted.state.store.session() as db:
+            assert db.scalars(select(FeedbackRow)).all() == []
+
+
+@pytest.mark.parametrize('category', ['pothole', 'broken_streetlight', 'damaged_sign', 'leaking_hydrant', 'illegal_dumping'])
+@pytest.mark.parametrize('words,sentences,valid', [(40, 3, True), (100, 5, True), (120, 5, True), (121, 5, False), (60, 6, False), (3, 1, True)])
+def test_description_validator_limits_agree(category, words, sentences, valid):
+    from pydantic import ValidationError
+    from services.inference.manager import validate
+    chunks = [words // sentences + (i < words % sentences) for i in range(sentences)]
+    description = ' '.join(' '.join(['visible'] * n) + '.' for n in chunks)
+    result = dict(category_suggestion=category, outcome='supported', visible_observations=['A visible condition.'],
+                  suggested_description=description, clarification_reasons=[])
+    if valid:
+        assert validate('description', {'status': 'ok', 'result': result})['result'] == result
+        assert DescriptionResult.model_validate(result).suggested_description == description
+    else:
+        with pytest.raises(AssertionError):
+            validate('description', {'status': 'ok', 'result': result})
+        with pytest.raises(ValidationError):
+            DescriptionResult.model_validate(result)
+
+
+@pytest.mark.parametrize('outcome,category,reasons,valid', [
+    ('supported', 'pothole', [], True),
+    ('supported', 'pothole', [{'code': 'other_uncertainty'}], False),
+    ('unclear', None, [{'code': 'poor_image_quality'}], True),
+    ('unclear', None, [], False),
+    ('unsupported', None, [{'code': 'no_supported_issue'}], True),
+    ('unsupported', 'pothole', [{'code': 'no_supported_issue'}], False),
+])
+def test_richer_descriptions_keep_uncertainty_contract(outcome, category, reasons, valid):
+    from pydantic import ValidationError
+    from services.inference.manager import validate
+    result = dict(category_suggestion=category, outcome=outcome, visible_observations=['Pavement is visible.'],
+                  suggested_description='Pavement is visible. The condition is indistinct. Further detail cannot be established.',
+                  clarification_reasons=reasons)
+    if valid:
+        validate('description', {'status': 'ok', 'result': result})
+        DescriptionResult.model_validate(result)
+    else:
+        with pytest.raises(AssertionError):
+            validate('description', {'status': 'ok', 'result': result})
+        with pytest.raises(ValidationError):
+            DescriptionResult.model_validate(result)
+
+
+@pytest.mark.parametrize('notes', ['', '   ', 'This is a leaking hydrant, not a pothole. It has leaked for weeks.'])
+def test_observations_compose_once_without_inference_or_changing_suggestions(client, monkeypatch, notes):
+    from civicfix.report_text import compose_report
+    manager = client.app.state.manager
+    analyze = manager.analyze
+    calls = []
+
+    async def counted(image_bytes, on_stage=None):
+        calls.append(image_bytes)
+        return await analyze(image_bytes, on_stage)
+
+    monkeypatch.setattr(manager, 'analyze', counted)
+    d = analyzed(client, inputs(client))
+    original = d['analysis']
+    description = d['description']
+    d = mutate(client, d, '', {'user_observations': notes}, 'patch').json()['draft']
+    assert d['category'] == 'pothole'
+    assert d['description'] == description
+    assert d['analysis'] == original
+    draft_text = client.get(f'/api/v1/drafts/{d["id"]}/draft.txt').text
+    d, prepared = prepare(client, d)
+    exported = client.get(f'/api/v1/drafts/{d["id"]}/prepared.txt').text
+    for report in (draft_text, prepared['report_text'], exported):
+        assert compose_report(description, notes, d['location']) in report
+        assert report.count('The reporter states:') == bool(notes.strip())
+        if notes.strip():
+            assert report.count(notes) == 1
+    assert len(calls) == 1
+    assert prepared['description'] == description
+    assert prepared['user_observations'] == notes.strip()
+
+    # A later observation edit invalidates preparation without rerunning Qwen.
+    d = client.get(f'/api/v1/drafts/{d["id"]}').json()['draft']
+    d = mutate(client, d, '', {'user_observations': 'Updated observation.'}, 'patch').json()['draft']
+    assert d['prepared_revision'] is None and d['review_revision'] is None
+    assert client.get(f'/api/v1/drafts/{d["id"]}/prepared.txt').status_code == 409
+    assert len(calls) == 1
+    assert d['description'] == description and d['analysis'] == original
+
+
+def test_pdf_composes_attributed_observations_once(client, monkeypatch):
+    from civicfix import report_pdf
+    from civicfix.report_text import compose_report
+    d = analyzed(client, inputs(client))
+    notes = 'I saw water here. <b>This is unverified reporter text.</b>'
+    d = mutate(client, d, '', {'user_observations': notes}, 'patch').json()['draft']
+    d, _ = prepare(client, d)
+    rendered = []
+    paragraph = report_pdf.paragraph
+
+    def capture(value, *args, **kwargs):
+        rendered.append(value)
+        return paragraph(value, *args, **kwargs)
+
+    monkeypatch.setattr(report_pdf, 'paragraph', capture)
+    pdf = client.get(f'/api/v1/drafts/{d["id"]}/prepared.pdf')
+    assert pdf.content.startswith(b'%PDF-')
+    assert rendered.count(compose_report(d['description'], notes, d['location'])) == 1
+    assert sum(value.count(notes) for value in rendered) == 1
+    assert 'REPORTED OBSERVATIONS' not in rendered
+
+
+def test_saved_description_survives_reanalysis_with_new_observations(client):
+    d = analyzed(client, inputs(client))
+    original = d['analysis']['description']['result']['suggested_description']
+    correction = 'My corrected description of the visible pavement.'
+    d = mutate(client, d, '', {'description': correction, 'user_observations': 'I saw this yesterday.'}, 'patch').json()['draft']
+    d = analyzed(client, d)
+    assert d['description'] == correction
+    assert d['field_sources']['description'] == 'user'
+    assert d['analysis']['description']['result']['suggested_description'] == original
+    assert d['user_observations'] == 'I saw this yesterday.'
+
+
+def test_richer_description_preserves_category_disagreement(tmp_path):
+    class Disagreement(ControlledManager):
+        async def analyze(self, *args, **kwargs):
+            from services.inference.manager import InferenceManager
+            result = await InferenceManager('fixture').analyze(b'pixels')
+            result['description']['result'].update(
+                category_suggestion='damaged_sign',
+                suggested_description='A sign is tilted beside the road. Its panel rests on the grass. A fence is visible behind it.')
+            return result
+
+    with TestClient(create_app(tmp_path, mode='fixture', manager=Disagreement())) as c:
+        token = c.post('/api/v1/session', headers={'Origin': ORIGIN}).json()['csrf_token']
+        c.headers.update({'Origin': ORIGIN, 'X-CSRF-Token': token})
+        d = analyzed(c, inputs(c))
+        assert 'category_disagreement' in d['analysis']['reason_codes']
+        assert not d['eligibility']['can_review']
+        assert mutate(c, d, '/prepare', {}).status_code == 409
+
+
+@pytest.mark.parametrize('location', [None, {'label': 'SE 7th Avenue', 'confirmed': False}, {'label': 'SE 7th Avenue'}, {'label': '', 'confirmed': True}, {'label': ' SE 7th Avenue ', 'confirmed': True}])
+def test_confirmed_location_composition_is_literal_and_does_not_change_inputs(location):
+    from copy import deepcopy
+    from civicfix.report_text import compose_report
+    original = deepcopy(location)
+    description = 'A depression contains loose asphalt.'
+    observations = 'It is next to the library entrance.'
+    body = description + '\n\nThe reporter states: "' + observations + '"'
+    expected = 'At SE 7th Avenue: ' + body if location and location.get('confirmed') and location['label'].strip() else body
+    assert compose_report(description, observations, location) == expected
+    assert compose_report('', '', location) == ''
+    assert location == original
+
+
+def test_location_corrections_update_report_without_changing_description_or_running_inference(client, monkeypatch):
+    from unittest.mock import AsyncMock
+    manager = client.app.state.manager
+    spy = AsyncMock(wraps=manager.analyze)
+    monkeypatch.setattr(manager, 'analyze', spy)
+    d = analyzed(client, inputs(client))
+    original = d['analysis']
+    description = 'My description of the damaged pavement.'
+    notes = 'It is next to the library entrance.'
+    d = mutate(client, d, '', {'description': description, 'user_observations': notes}, 'patch').json()['draft']
+    new_location = {**POINT, 'label': 'SE 7th Avenue beside the library'}
+    d = mutate(client, d, '', {'location': new_location}, 'patch').json()['draft']
+    assert not d['location']['confirmed']
+    exported = client.get(f'/api/v1/drafts/{d["id"]}/draft.txt').text
+    assert 'At SE 7th Avenue beside the library:' not in exported
+    d = mutate(client, d, '/location/confirm', {'confirmed': True}).json()['draft']
+    d, prepared = prepare(client, d)
+    assert f'At SE 7th Avenue beside the library: {description}' in prepared['report_text']
+    assert prepared['report_text'].count(notes) == 1
+    assert d['description'] == description
+    assert d['field_sources']['description'] == 'user'
+    assert d['analysis'] == original
+    assert spy.call_count == 1
