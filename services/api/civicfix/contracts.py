@@ -1,7 +1,7 @@
 """Executable application contracts; no model SDK imports."""
 from typing import Annotated, Literal
 import math
-import re
+from services.inference.description_contract import description_within_limits
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 CATEGORIES = ['pothole','broken_streetlight','damaged_sign','leaking_hydrant','illegal_dumping']
@@ -74,6 +74,7 @@ class FeedbackState(Strict):
 
 class ClassifierResult(Strict):
     predicted_category: Category | None
+    close_alternative: Category | None = None
     outcome: Literal['supported', 'unclear', 'unsupported'] = 'supported'
     scores: dict[Category,float]
     top1_margin: float = Field(ge=0)
@@ -86,6 +87,8 @@ class ClassifierResult(Strict):
         if set(self.scores) != set(CATEGORIES) or any(not math.isfinite(v) or abs(v)>1.00001 for v in self.scores.values()):
             raise ValueError('Exactly five finite cosine scores required')
         ordered=sorted(CATEGORIES,key=lambda c:-self.scores[c])
+        if self.close_alternative is not None and (self.outcome != 'supported' or self.close_alternative != ordered[1]):
+            raise ValueError('A close alternative must be the second-ranked category of a supported result')
         expected_category = ordered[0] if self.outcome == 'supported' else None
         if self.predicted_category != expected_category or abs(self.top1_margin-(self.scores[ordered[0]]-self.scores[ordered[1]]))>1e-5:
             raise ValueError('Inconsistent classifier winner or margin')
@@ -102,8 +105,8 @@ class DescriptionResult(Strict):
     clarification_reasons: list[Clarification] = Field(max_length=10)
     @model_validator(mode='after')
     def consistency(self):
-        if len(self.suggested_description.split())>60 or len(re.findall(r'[.!?](?:\s|$)',self.suggested_description))>2:
-            raise ValueError('Description exceeds two sentences or 60 words')
+        if not description_within_limits(self.suggested_description):
+            raise ValueError('Description exceeds five sentences or 120 words')
         if self.outcome=='supported' and (not self.category_suggestion or not self.suggested_description or not self.visible_observations or self.clarification_reasons):
             raise ValueError('Supported output needs facts, category, description and no clarification')
         if self.outcome!='supported' and not self.clarification_reasons:

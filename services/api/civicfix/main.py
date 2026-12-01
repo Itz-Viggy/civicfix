@@ -22,6 +22,7 @@ from .feedback import (FEEDBACK_MAX_REQUEST, FEEDBACK_QUOTA, FEEDBACK_RETENTION,
 from .storage import Store,SessionRow,DraftRow,PhotoRow,JobRow,FeedbackRow
 from .images import sanitize,ImageFailure,MAX_FILE,MAX_REQUEST
 from .report_pdf import render_pdf
+from .report_text import compose_report
 
 # Entire requests are bounded before parsing; originals never spill to OS temp.
 MultiPartParser.spool_max_size=MAX_REQUEST
@@ -81,8 +82,7 @@ def text(d,prepared=False):
     loc=d.get('location') or {}
     lines=[label, MESSAGE if prepared else 'This draft has not been sent to an authority.','',f"Category: {(d.get('category') or 'Not selected').replace('_',' ')}",f"Location: {loc.get('label','Not confirmed')}"]
     if 'latitude' in loc: lines.append(f"Coordinates: {loc['latitude']}, {loc['longitude']}")
-    lines += ['',d.get('description','')]
-    if d.get('user_observations'): lines += ['', 'User observation: '+d['user_observations']]
+    lines += ['',compose_report(d.get('description',''), d.get('user_observations',''), loc)]
     if d.get('route',{}): lines += ['','Destination: '+(d['route'].get('destination_name') or 'Unresolved')]
     return '\n'.join(lines)
 
