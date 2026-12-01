@@ -2,6 +2,7 @@
 import asyncio, base64, json, math, time, hashlib, os, logging
 from services.inference.settings import backend, seconds
 from services.inference.classification import POLICY_PATH
+from services.inference.description_contract import description_within_limits
 from pathlib import Path
 from contextlib import suppress
 ROOT=Path(__file__).resolve().parents[2]
@@ -32,6 +33,8 @@ def validate(kind,value):
         assert all(isinstance(v,(float,int)) and math.isfinite(v) and -1.00001<=v<=1.00001 for v in scores.values())
         order=sorted(CATEGORIES,key=lambda c:-scores[c])
         assert r['outcome'] in ('supported', 'unclear', 'unsupported')
+        if r.get('close_alternative') is not None:
+            assert r['outcome'] == 'supported' and r['close_alternative'] == order[1]
         assert r['predicted_category'] == (order[0] if r['outcome'] == 'supported' else None)
         assert abs(r['top1_margin']-(scores[order[0]]-scores[order[1]]))<1e-5
     else:
@@ -40,9 +43,7 @@ def validate(kind,value):
         assert r['outcome'] in ['supported','unclear','unsupported']
         obs=r['visible_observations']; text=r['suggested_description']; reasons=r['clarification_reasons']
         assert isinstance(obs,list) and len(obs)<=10 and all(isinstance(x,str) and 0<len(x.strip())<=500 for x in obs)
-        assert isinstance(text,str) and len(text)<=2000 and len(text.split())<=60
-        import re
-        assert len(re.findall(r'[.!?](?:\s|$)',text))<=2
+        assert isinstance(text,str) and len(text)<=2000 and description_within_limits(text)
         assert isinstance(reasons,list) and len(reasons)<=10
         codes={'poor_image_quality','no_supported_issue','multiple_issues','insufficient_visual_evidence','operating_status_not_visible','other_uncertainty'}
         assert all(isinstance(x,dict) and set(x)<= {'code','detail'} and x.get('code') in codes and isinstance(x.get('detail',''),str) and len(x.get('detail',''))<=500 for x in reasons)

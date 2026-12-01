@@ -1,5 +1,5 @@
 """Private persistent model process: pixels in, bounded JSON out. No report metadata."""
-import base64, contextlib, io, json, os, sys, time
+import base64, contextlib, hashlib, io, json, os, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -34,7 +34,7 @@ try:
                 manifest=json.loads((ROOT/'services/inference/qwen_cpu_artifact.json').read_text())
                 runtime=CPUGenerator(models()/'qwen3-vl-4b-cpu', settings, manifest)
             prompt = (ROOT/'services/inference/description_prompt.txt').read_text()
-            metadata = {'adapter':'qwen_mlx_local','model_id':settings['artifact_id'],'revision':settings['artifact_revision'],'prompt_version':'app-description-v2','simulated':False}
+            metadata = {'adapter':'qwen_mlx_local','model_id':settings['artifact_id'],'revision':settings['artifact_revision'],'prompt_version':'app-description-v4','prompt_sha256':hashlib.sha256(prompt.encode()).hexdigest(),'simulated':False}
     if kind != 'classifier' and backend()=='transformers':
         metadata.update(adapter='qwen_transformers_cpu',model_id=manifest['artifact_id'],revision=manifest['revision'],device='cpu',runtime='transformers-float32')
     send({'ready':True,'metadata':metadata})
