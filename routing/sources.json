@@ -1,5 +1,7 @@
 {
   "version": "gnv-2026-10-30",
+  "rules_version": "gnv-routing-2026-11-24",
+  "routing_verified_at": "2026-11-24",
   "publisher": "City of Gainesville, FL",
   "boundary_source": "https://services2.arcgis.com/Zzhtlau4ccHkQgTu/arcgis/rest/services/Gainesville_Boundary/FeatureServer",
   "item_id": "afd7e79394f24f29b03032a32d734a2d",
@@ -22,18 +24,42 @@
     "where": "LIFECYCLE = 'Active'",
     "sha256": "e1dec215cd089b0116239427b46aea11a02970d9e5ee1072a3575bf82c424149",
     "features": 13979,
-    "ownership_rule": "within 10m of authoritative active road geometry, all intersecting candidates city maintained; otherwise unknown",
+    "ownership_rule": "The pin must be within 10 m of active street geometry; competing maintainers within 10 m or the reported GPS accuracy radius require a more precise pin.",
     "source_metadata": ""
   },
   "reporting_rules": {
     "pothole": {
       "destination": "https://gainesvillefl.citysourced.com/servicerequests/create",
-      "condition": "Confirmed city limits; within10m of official city-maintained geometry; conflicting or absent ownership unresolved",
-      "source": "https://www.gainesvillefl.gov/Government-Pages/Government/Departments/Strategy-Planning-Innovation/myGNV"
+      "condition": "Confirmed city limits; pin within 10 m of an active street centerline; candidate roads agree on the maintainer.",
+      "source": "https://www.gainesvillefl.gov/Government-Pages/Government/Departments/Strategy-Planning-Innovation/myGNV",
+      "maintainers": {
+        "City of Gainesville": {
+          "route_id": "mygnv",
+          "jurisdiction": "City of Gainesville",
+          "name": "myGNV \u2014 City nonemergency intake",
+          "destination": "https://gainesvillefl.citysourced.com/servicerequests/create",
+          "source": "https://www.gainesvillefl.gov/Government-Pages/Government/Departments/Strategy-Planning-Innovation/myGNV"
+        },
+        "Alachua County": {
+          "route_id": "alachua_county_potholes",
+          "jurisdiction": "Alachua County",
+          "name": "Alachua County Public Works",
+          "destination": "https://us.citywideportal.com/?client=Alachua%20County",
+          "source": "https://www.alachuacounty.us/Depts/PW/Pages/PW.aspx"
+        },
+        "State of Florida": {
+          "route_id": "fdot_customer_service",
+          "jurisdiction": "Florida Department of Transportation",
+          "name": "FDOT Customer Service",
+          "destination": "https://www.fdot.gov/info/ects/customer-service-portal",
+          "source": "https://www.fdot.gov/maintenance/statewide-contacts/district2mapcontacts.shtm",
+          "guidance": "Choose General Inquiries in the FDOT portal to report the road issue."
+        }
+      }
     },
     "damaged_sign": {
       "destination": "https://gainesvillefl.citysourced.com/servicerequests/create",
-      "condition": "Same road-maintenance geometry restriction; user selects issue in external intake",
+      "condition": "Confirmed city limits; active road geometry with a verified city maintainer.",
       "source": "https://www.gainesvillefl.gov/Government-Pages/Government/Departments/Strategy-Planning-Innovation/myGNV"
     },
     "illegal_dumping": {

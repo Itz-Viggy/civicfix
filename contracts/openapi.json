@@ -569,6 +569,121 @@
         }
       }
     },
+    "/api/v1/drafts/{id}/feedback": {
+      "get": {
+        "summary": "Get Feedback",
+        "operationId": "get_feedback_api_v1_drafts__id__feedback_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit Feedback",
+        "operationId": "submit_feedback_api_v1_drafts__id__feedback_post",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ClassificationFeedback"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DescriptionFeedback"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ExperienceFeedback"
+                  }
+                ],
+                "discriminator": {
+                  "propertyName": "kind",
+                  "mapping": {
+                    "classification": "#/components/schemas/ClassificationFeedback",
+                    "description": "#/components/schemas/DescriptionFeedback",
+                    "experience": "#/components/schemas/ExperienceFeedback"
+                  }
+                },
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackState"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Identical feedback already saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/drafts/{id}/manual-resolution": {
       "post": {
         "summary": "Manual",
@@ -836,6 +951,46 @@
           }
         }
       }
+    },
+    "/api/v1/drafts/{id}/prepared.pdf": {
+      "get": {
+        "summary": "Download Pdf",
+        "operationId": "download_pdf_api_v1_drafts__id__prepared_pdf_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -937,6 +1092,55 @@
         ],
         "title": "Clarification"
       },
+      "ClassificationFeedback": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "classification",
+            "title": "Kind"
+          },
+          "job_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Job Id"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "correct",
+              "incorrect"
+            ],
+            "title": "Verdict"
+          },
+          "suggested_category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pothole",
+                  "broken_streetlight",
+                  "damaged_sign",
+                  "leaking_hydrant",
+                  "illegal_dumping"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Category"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "job_id",
+          "verdict"
+        ],
+        "title": "ClassificationFeedback"
+      },
       "ClassifierExecution": {
         "properties": {
           "status": {
@@ -989,15 +1193,50 @@
       "ClassifierResult": {
         "properties": {
           "predicted_category": {
-            "type": "string",
-            "enum": [
-              "pothole",
-              "broken_streetlight",
-              "damaged_sign",
-              "leaking_hydrant",
-              "illegal_dumping"
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pothole",
+                  "broken_streetlight",
+                  "damaged_sign",
+                  "leaking_hydrant",
+                  "illegal_dumping"
+                ]
+              },
+              {
+                "type": "null"
+              }
             ],
             "title": "Predicted Category"
+          },
+          "close_alternative": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "pothole",
+                  "broken_streetlight",
+                  "damaged_sign",
+                  "leaking_hydrant",
+                  "illegal_dumping"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Alternative"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "unclear",
+              "unsupported"
+            ],
+            "title": "Outcome",
+            "default": "supported"
           },
           "scores": {
             "additionalProperties": {
@@ -1110,6 +1349,37 @@
           "status"
         ],
         "title": "DescriptionExecution"
+      },
+      "DescriptionFeedback": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "description",
+            "title": "Kind"
+          },
+          "job_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Job Id"
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "helpful",
+              "inaccurate"
+            ],
+            "title": "Verdict"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "job_id",
+          "verdict"
+        ],
+        "title": "DescriptionFeedback"
       },
       "DescriptionResult": {
         "properties": {
@@ -1485,6 +1755,91 @@
         "type": "object",
         "title": "Empty"
       },
+      "ExperienceFeedback": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "experience",
+            "title": "Kind"
+          },
+          "rating": {
+            "type": "integer",
+            "maximum": 5.0,
+            "minimum": 1.0,
+            "title": "Rating"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "rating"
+        ],
+        "title": "ExperienceFeedback"
+      },
+      "FeedbackState": {
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "open",
+              "submitted"
+            ],
+            "title": "Classification"
+          },
+          "description": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "open",
+              "submitted"
+            ],
+            "title": "Description"
+          },
+          "experience": {
+            "type": "string",
+            "enum": [
+              "unavailable",
+              "open",
+              "submitted"
+            ],
+            "title": "Experience"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "job_id",
+          "classification",
+          "description",
+          "experience"
+        ],
+        "title": "FeedbackState"
+      },
       "FieldSources": {
         "properties": {
           "category": {
@@ -1812,7 +2167,8 @@
             "type": "string",
             "enum": [
               "resolved",
-              "unresolved"
+              "unresolved",
+              "error"
             ],
             "title": "Status"
           },
@@ -1896,6 +2252,13 @@
               }
             ],
             "title": "Guidance"
+          },
+          "road_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Road Names"
           }
         },
         "type": "object",

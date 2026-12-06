@@ -52,6 +52,144 @@
       ],
       "fieldConfig": {"defaults": {"unit": "suffix: s", "decimals": 3, "min": 0, "custom": {"axisLabel": "Seconds", "lineWidth": 2, "showPoints": "always"}}, "overrides": []},
       "options": {"legend": {"showLegend": true, "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 3,
+      "title": "User feedback · last 30 days",
+      "type": "row",
+      "collapsed": false,
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 13},
+      "panels": []
+    },
+    {
+      "id": 4,
+      "title": "Classification feedback",
+      "description": "Self-selected votes on CLIP suggestions. Correction share is the fraction of incorrect votes that included a suggested category.",
+      "type": "stat",
+      "gridPos": {"h": 5, "w": 24, "x": 0, "y": 14},
+      "datasource": {"type": "prometheus", "uid": "civicfix-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum(civicfix_feedback_classification_votes{job=\"civicfix\",verdict=\"correct\"}) / (sum(civicfix_feedback_classification_votes{job=\"civicfix\"}) > 0) or vector(-1)", "instant": true, "range": false, "legendFormat": "User-reported accuracy"},
+        {"refId": "B", "expr": "sum(civicfix_feedback_classification_votes{job=\"civicfix\",verdict=\"incorrect\"}) / (sum(civicfix_feedback_classification_votes{job=\"civicfix\"}) > 0) or vector(-1)", "instant": true, "range": false, "legendFormat": "Marked incorrect"},
+        {"refId": "C", "expr": "sum(civicfix_feedback_classification_corrections{job=\"civicfix\"}) / (sum(civicfix_feedback_classification_votes{job=\"civicfix\",verdict=\"incorrect\"}) > 0) or vector(-1)", "instant": true, "range": false, "legendFormat": "Suggested a correction"},
+        {"refId": "D", "expr": "sum(civicfix_feedback_classification_votes{job=\"civicfix\"})", "instant": true, "range": false, "legendFormat": "Classification responses"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percentunit", "decimals": 1, "mappings": [{"type": "value", "options": {"-1": {"text": "No responses"}}}]},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Classification responses"}, "properties": [{"id": "unit", "value": "short"}, {"id": "decimals", "value": 0}]}
+        ]
+      },
+      "options": {"textMode": "value_and_name", "colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 5,
+      "title": "User-reported accuracy by category",
+      "description": "Correct votes divided by all votes on each original predicted category.",
+      "type": "stat",
+      "gridPos": {"h": 6, "w": 12, "x": 0, "y": 19},
+      "datasource": {"type": "prometheus", "uid": "civicfix-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (predicted_category) (civicfix_feedback_classification_votes{job=\"civicfix\",verdict=\"correct\"}) / (sum by (predicted_category) (civicfix_feedback_classification_votes{job=\"civicfix\"}) > 0) or (0 * sum by (predicted_category) (civicfix_feedback_classification_votes{job=\"civicfix\"}) - 1)", "instant": true, "range": false, "legendFormat": "{{predicted_category}}"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percentunit", "decimals": 1, "mappings": [{"type": "value", "options": {"-1": {"text": "No responses"}}}]},
+        "overrides": []
+      },
+      "options": {"textMode": "value_and_name", "colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 6,
+      "title": "Classification votes by category",
+      "description": "Response counts for the per-category accuracy estimates.",
+      "type": "stat",
+      "gridPos": {"h": 6, "w": 12, "x": 12, "y": 19},
+      "datasource": {"type": "prometheus", "uid": "civicfix-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (predicted_category) (civicfix_feedback_classification_votes{job=\"civicfix\"})", "instant": true, "range": false, "legendFormat": "{{predicted_category}}"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "min": 0, "decimals": 0},
+        "overrides": []
+      },
+      "options": {"textMode": "value_and_name", "colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 7,
+      "title": "Suggested category corrections",
+      "description": "Counts for each original prediction and suggested category pair.",
+      "type": "table",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 25},
+      "datasource": {"type": "prometheus", "uid": "civicfix-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "civicfix_feedback_classification_corrections{job=\"civicfix\"} > 0", "instant": true, "range": false, "format": "table"}
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {"showHeader": true},
+      "transformations": [{"id": "organize", "options": {"excludeByName": {"Time": true, "__name__": true, "instance": true, "job": true}, "indexByName": {"predicted_category": 0, "suggested_category": 1, "Value": 2}, "renameByName": {"predicted_category": "Predicted category", "suggested_category": "Suggested category", "Value": "Responses"}}}]
+    },
+    {
+      "id": 8,
+      "title": "Description feedback",
+      "description": "Self-selected votes on generated Qwen descriptions.",
+      "type": "stat",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 25},
+      "datasource": {"type": "prometheus", "uid": "civicfix-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum(civicfix_feedback_description_votes{job=\"civicfix\",verdict=\"helpful\"}) / (sum(civicfix_feedback_description_votes{job=\"civicfix\"}) > 0) or vector(-1)", "instant": true, "range": false, "legendFormat": "Helpful share"},
+        {"refId": "B", "expr": "sum(civicfix_feedback_description_votes{job=\"civicfix\",verdict=\"helpful\"})", "instant": true, "range": false, "legendFormat": "Helpful"},
+        {"refId": "C", "expr": "sum(civicfix_feedback_description_votes{job=\"civicfix\",verdict=\"inaccurate\"})", "instant": true, "range": false, "legendFormat": "Inaccurate"},
+        {"refId": "D", "expr": "sum(civicfix_feedback_description_votes{job=\"civicfix\"})", "instant": true, "range": false, "legendFormat": "Description responses"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percentunit", "decimals": 1, "mappings": [{"type": "value", "options": {"-1": {"text": "No responses"}}}]},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Helpful"}, "properties": [{"id": "unit", "value": "short"}, {"id": "decimals", "value": 0}]},
+          {"matcher": {"id": "byName", "options": "Inaccurate"}, "properties": [{"id": "unit", "value": "short"}, {"id": "decimals", "value": 0}]},
+          {"matcher": {"id": "byName", "options": "Description responses"}, "properties": [{"id": "unit", "value": "short"}, {"id": "decimals", "value": 0}]}
+        ]
+      },
+      "options": {"textMode": "value_and_name", "colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 9,
+      "title": "App satisfaction",
+      "description": "Self-selected experience ratings. Positive ratings are 4 or 5 out of 5.",
+      "type": "stat",
+      "gridPos": {"h": 7, "w": 12, "x": 0, "y": 33},
+      "datasource": {"type": "prometheus", "uid": "civicfix-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "(1 * sum(civicfix_feedback_experience_ratings{job=\"civicfix\",rating=\"1\"}) + 2 * sum(civicfix_feedback_experience_ratings{job=\"civicfix\",rating=\"2\"}) + 3 * sum(civicfix_feedback_experience_ratings{job=\"civicfix\",rating=\"3\"}) + 4 * sum(civicfix_feedback_experience_ratings{job=\"civicfix\",rating=\"4\"}) + 5 * sum(civicfix_feedback_experience_ratings{job=\"civicfix\",rating=\"5\"})) / (sum(civicfix_feedback_experience_ratings{job=\"civicfix\"}) > 0) or vector(-1)", "instant": true, "range": false, "legendFormat": "Mean rating"},
+        {"refId": "B", "expr": "sum(civicfix_feedback_experience_ratings{job=\"civicfix\",rating=~\"4|5\"}) / (sum(civicfix_feedback_experience_ratings{job=\"civicfix\"}) > 0) or vector(-1)", "instant": true, "range": false, "legendFormat": "Positive ratings"},
+        {"refId": "C", "expr": "sum(civicfix_feedback_experience_ratings{job=\"civicfix\"})", "instant": true, "range": false, "legendFormat": "App ratings"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "percentunit", "decimals": 1, "mappings": [{"type": "value", "options": {"-1": {"text": "No responses"}}}]},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Mean rating"}, "properties": [{"id": "unit", "value": "suffix: / 5"}, {"id": "decimals", "value": 1}]},
+          {"matcher": {"id": "byName", "options": "App ratings"}, "properties": [{"id": "unit", "value": "short"}, {"id": "decimals", "value": 0}]}
+        ]
+      },
+      "options": {"textMode": "value_and_name", "colorMode": "none", "graphMode": "none", "reduceOptions": {"calcs": ["lastNotNull"]}}
+    },
+    {
+      "id": 10,
+      "title": "App rating distribution",
+      "description": "Number of app ratings at each score.",
+      "type": "bargauge",
+      "gridPos": {"h": 7, "w": 12, "x": 12, "y": 33},
+      "datasource": {"type": "prometheus", "uid": "civicfix-prometheus"},
+      "targets": [
+        {"refId": "A", "expr": "sum by (rating) (civicfix_feedback_experience_ratings{job=\"civicfix\"})", "instant": true, "range": false, "legendFormat": "{{rating}} / 5"}
+      ],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "min": 0, "decimals": 0},
+        "overrides": []
+      },
+      "options": {"orientation": "horizontal", "displayMode": "basic", "reduceOptions": {"calcs": ["lastNotNull"]}}
     }
   ]
 }
