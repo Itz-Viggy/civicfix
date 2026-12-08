@@ -200,10 +200,10 @@ checks report export, routing clarification, and photo rejection with actual
 model workers. [Run the real-model checks](docs/README.md#real-model-browser-checks)
 
 Submission verification on December 8, 2026 passed 101 API and inference tests,
-10 frontend unit tests, and 12 fixture browser tests across Chromium and WebKit.
-The standard Compose stack served the app and both monitoring services. Real
-OpenCLIP runs moved the prediction, duration, and feedback metrics, while
-fixture runs left those metrics untouched.
+10 frontend unit tests, 12 fixture browser tests across Chromium and WebKit, and
+5 real-model Chromium scenarios on Apple Silicon. The standard Compose stack
+served the app and both monitoring services. Real OpenCLIP runs moved the
+prediction, duration, and feedback metrics. Those metrics exclude fixture runs.
 
 The walkthrough covers startup, an illustrative pothole report, model
 suggestions, feedback, live metrics, and recovery from an unclear photo. It
