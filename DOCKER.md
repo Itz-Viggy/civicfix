@@ -16,7 +16,7 @@ Open [CivicFix](http://127.0.0.1:8000), [Prometheus targets](http://127.0.0.1:90
 
 ## Start real OpenCLIP on macOS with Docker Desktop
 
-Run from the repository root. Install the API and native CLIP environments from the [local setup instructions](README.md#4-local-setup). The standard Docker target needs only the CLIP environment on the host. On an existing checkout, refresh the API environment from its lock file.
+Run from the repository root. Install the API and native CLIP environments from the [local setup instructions](README.md#3-system-entry-point). The standard Docker target needs only the CLIP environment on the host. On an existing checkout, refresh the API environment from its lock file.
 
 ```sh
 .venv-api/bin/python -m pip install -r services/api/requirements.lock
@@ -148,7 +148,7 @@ docker run --rm --name civicfix-cpu \
   -p 127.0.0.1:8000:8000 civicfix:cpu
 ```
 
-For real description generation on Apple Silicon, use the [native MLX setup](README.md#4-local-setup). The CPU image requires enough memory for both CPU workers and their generation workload.
+For real description generation on Apple Silicon, use the [native MLX setup](README.md#3-system-entry-point). The CPU image requires enough memory for both CPU workers and their generation workload.
 
 ### Earlier CPU runtime verification
 
@@ -161,5 +161,5 @@ Public weights passed hash verification in a fresh named volume. Both workers
 reached readiness offline, and real CLIP classified the pothole photo. The
 earlier real CPU Qwen generation failed with an out-of-memory kill when Docker
 had 20 GiB on a 24 GB Mac. The supported two-model demonstration uses native
-MLX. The [Module 8 write-up](docs/course/module-8-deployment.pdf) covers the
+MLX. The [Module 8 write-up](documentation/module-8-deployment.pdf) covers the
 standard real Compose deployment with native OpenCLIP.
