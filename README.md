@@ -287,7 +287,7 @@ The submission changes were reviewed against the app's entry points and the
 current OpenAPI schema, then checked in an isolated checkout with fresh
 dependency installations. API, browser, Docker, and secret checks ran before
 publication. The repository's course work is attributed to Vignesh Sundararajan.
-AI assistants helped implement and review changes, curate dataset labels,
+OpenAI Codex helped implement and review changes, curate dataset labels,
 review experimental descriptions, and prepare the submission. The demo
 narration uses a synthesized voice. [Commit history](https://github.com/Itz-Viggy/civicfix/commits/main/)
 
