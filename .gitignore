@@ -21,8 +21,9 @@ model-weights/
 *.safetensors
 *.gguf
 
-# Private planning and reference material stays local.
+# Private planning and working reference material stays local.
 /docs/
+/output/
 # Local application build and test outputs.
 apps/web/dist/
 apps/web/test-results/

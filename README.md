@@ -1,254 +1,321 @@
 # CivicFix
 
-CivicFix is a local web application for preparing nonemergency reports for
-the City of Gainesville, Florida. Users upload a photo, confirm the location,
-review locally generated suggestions, correct the report details, and copy or
-download the final report for submission through the appropriate official
-channel.
+## 1. Project title and overview
 
-CivicFix does not submit reports on a user's behalf. It does not require a
-cloud account or API key, and photos are processed locally.
+CivicFix helps Gainesville, Florida residents prepare nonemergency infrastructure
+reports from a photo. It suggests an issue category and a factual description,
+matches a confirmed location to a reporting destination when possible, and
+exports a resident-reviewed report as PDF or plain text. Residents submit
+through the destination’s official channel.
 
-## Features
+CivicFix supports potholes, damaged streetlights, damaged signs, leaking
+hydrants, and suspected illegal dumping. Developed for EGN 6216 AI Systems,
+Fall 2026.
 
-- Photo-based issue classification and description assistance
-- Location confirmation with Gainesville boundary and road data
-- Support for potholes, broken streetlights, damaged signs, leaking hydrants,
-  and illegal dumping
-- Manual editing and confirmation before a report is prepared
-- Optional AI suggestion feedback and a 1–5 app rating during report review
-- Printable PDF with the issue photo, plus plain-text copy and download options
-- Local storage with automatic expiration of runtime drafts and photos
-- Fixture mode for deterministic development and automated tests
+### Evaluation results
 
-## Requirements
+The dataset contains 43 Wikimedia Commons photographs. Four categories have
+10 images each and leaking hydrants have three. The manifest records the
+source, license, author, transformations, and checksum for each image.
+[Photo manifest](data/labels.csv) · [Dataset notebook](playground.ipynb)
 
-- macOS on Apple Silicon for the local Qwen inference adapter
-- Python 3.12
-- Node.js and npm
-- 24 GB of memory recommended when running both local models
+| Evaluation | Development images | Measured results |
+| --- | ---: | --- |
+| CLIP initial category prompts | 43 | 40/43 correct (93.02%), macro-F1 0.9101 |
+| CLIP revised category prompts | 43 | 41/43 correct (95.35%), macro-F1 0.9304 |
+| November app classification with rejection policy | 43 | 42/43 correct (97.67%), macro-F1 0.9505, four close alternatives flagged, 45.82 ms mean worker time |
+| Qwen baseline prompt | 20 | 16 valid outputs, 8/16 with no unsupported claims in agent review, mean generation 8.15 s |
+| Qwen self-check prompt revision | 20 | 15 valid outputs, 7/15 with no unsupported claims in agent review, mean generation 7.87 s |
 
-The application can run in fixture mode without the local model environments.
+The two offline CLIP runs forced a category choice. The November app policy
+answered all 43 development photos and rejected an unrelated portrait and a
+blurred image in separate browser checks. This sample cannot establish
+classifier reliability on resident uploads. [Offline CLIP results](experiments/first_model_exploration/results.json) ·
+[November classification records](evaluation/november-classification.json)
 
-## Quick start
+The Qwen factuality review was performed by an agent on development images.
+The self-check prompt produced fewer valid and supported drafts. The final
+description prompt passed targeted integration checks and still needs a
+comparable factuality evaluation. [Qwen findings](experiments/description_evaluation/FINDINGS.md) ·
+[Experiment notebook](experiments/first_model_exploration/training_experiments.ipynb) ·
+[Final report](documentation/final-report.pdf)
 
-From the repository root:
+## 2. Repository contents
+
+| Path | Purpose |
+| --- | --- |
+| `apps/web/` | React frontend and browser tests |
+| `services/api/` | FastAPI entry point, routing, SQLite, reports, and feedback |
+| `services/inference/` | Local model workers, validation, and classification policy |
+| `data/`, `routing/` | Shareable sample photos, attribution, and geographic source data |
+| `experiments/`, `evaluation/`, `scripts/` | Model experiments, evaluation, local launcher, and utilities |
+| [`Dockerfile`](Dockerfile), [`compose.yaml`](compose.yaml), `docker/` | Container builds, Compose services, smoke checks, and monitoring configuration |
+| `contracts/`, `config/` | OpenAPI contract and example configuration |
+| [`documentation/`](documentation/README.md) | Proposal, completed project template, and semester reports |
+| [`videos/`](videos/README.md) | Screencast link and photo credit |
+
+The app groups source by frontend and backend service. Deployment files are
+at the root for Docker Compose. The Prometheus configuration and Grafana
+dashboard live under `docker/`.
+
+### Architecture
+
+```mermaid
+flowchart LR
+    Resident --> Web["React / Vite"]
+    Web --> API["FastAPI"]
+    API --> Local["SQLite and sanitized photos"]
+    API --> Routing["Gainesville boundary and road inventory"]
+    API --> CLIP["OpenCLIP ViT-B/32"]
+    CLIP -->|"Supported photo"| Qwen["Qwen3-VL-4B-Instruct"]
+    API --> Metrics["Prometheus"]
+    Metrics --> Grafana
+    Web --> Export["Reviewed PDF or text"]
+```
+
+The API validates the upload, removes photo metadata, and stores a local
+draft. Both native model workers receive the sanitized image. OpenCLIP can
+request a sharper photo or reject unsupported content before Qwen runs. The
+location and resident observations stay out of the model inputs. Routing uses
+the confirmed location, issue category, and bundled road-maintainer data.
+Residents review the suggestions, resolve uncertain details, and confirm the
+report before exporting.
+
+## 3. System entry point
+
+The main entry point is [`scripts/civicfix.py`](scripts/civicfix.py), which
+starts [`services/api/civicfix/main.py`](services/api/civicfix/main.py) and, in
+development mode, the Vite server.
+
+### Run locally
+
+Use Python 3.12 and the Node version in [`.nvmrc`](.nvmrc). From a terminal on
+macOS or Linux, clone the repository and install the locked dependencies.
 
 ```sh
+git clone https://github.com/Itz-Viggy/civicfix.git
+cd civicfix
 python3.12 -m venv .venv-api
 .venv-api/bin/python -m pip install -r services/api/requirements.lock
-cd apps/web
-npm ci
-cd ../..
-.venv-api/bin/python scripts/civicfix.py dev
-```
-
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173).
-
-The development launcher starts the API on port `8000` and the Vite
-development server on port `5173`. Press `Ctrl+C` to stop both processes.
-
-To run without the development server:
-
-```sh
-cd apps/web
-npm run build
-cd ../..
-.venv-api/bin/python scripts/civicfix.py start
-```
-
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000).
-
-For a deterministic local run without model services:
-
-```sh
+npm --prefix apps/web ci
 .venv-api/bin/python scripts/civicfix.py dev --fixture
 ```
 
-## Local model setup
+Open [CivicFix on port 5173](http://127.0.0.1:5173). Fixture mode labels
+simulated suggestions in the UI and requires no model downloads. Press
+<kbd>Ctrl</kbd>+<kbd>C</kbd> to stop the frontend and API.
 
-Real inference requires the pinned model environments and publicly available
-model weights. Set them up explicitly:
+To run both real models natively, use Apple Silicon macOS. The local model
+setup and demo use a Mac with 24 GB of memory. Install both model environments
+once from the repository root. Setup downloads and verifies the pinned weights.
 
 ```sh
 python3.12 -m venv .venv-inference/clip
 .venv-inference/clip/bin/python -m pip install \
   -r experiments/first_model_exploration/requirements-macos.lock
-.venv-inference/clip/bin/python \
-  -m experiments.first_model_exploration.setup_model
+.venv-inference/clip/bin/python -m experiments.first_model_exploration.setup_model
 
 python3.12 -m venv .venv-inference/qwen
 .venv-inference/qwen/bin/python -m pip install \
   -r experiments/description_evaluation/requirements-qwen-macos.lock
 HF_HUB_DISABLE_XET=1 .venv-inference/qwen/bin/python \
   -m experiments.description_evaluation.setup_model
+
+npm --prefix apps/web run build
+.venv-api/bin/python scripts/civicfix.py start
 ```
 
-The CLIP and Qwen environments use separate lock files because their
-dependencies are different. Model downloads occur during setup; application
-inference uses the local weights.
+Open [CivicFix on port 8000](http://127.0.0.1:8000). Wait until the classifier
+and description worker both show **Ready** at the analysis step. The same app
+can run with hot reload using `dev`. To serve the built frontend with fixture
+inference, use `start --fixture`.
 
-## Docker
+### Configuration
 
-Docker Compose runs the web application and optional Prometheus and Grafana
-services. The CLIP service runs natively on the host. See
-[DOCKER.md](DOCKER.md) for setup, environment variables, health checks, and
-troubleshooting.
+Set overrides in the server environment. For custom local settings, copy
+[`config/app.example.toml`](config/app.example.toml) and set `CIVICFIX_CONFIG`
+to its path.
 
-Start the application stack after completing the Docker instructions:
+| Variable | Purpose and default |
+| --- | --- |
+| `CIVICFIX_MODE` | `real` or `fixture`. The local launcher selects the mode with `--fixture`. Compose reads it from the shell or environment file. |
+| `CIVICFIX_DATA_DIR` | Local database and photo directory. Defaults to `.runtime/app` natively and `/var/lib/civicfix` in the container. Use a separate directory for demos. |
+| `CIVICFIX_MODEL_DIR` | Model cache. Defaults to `.runtime/models`. The optional CPU image uses `/var/lib/civicfix-models`. |
+| `CIVICFIX_CLIP_PYTHON`, `CIVICFIX_QWEN_PYTHON` | Override the separate worker interpreters under `.venv-inference/`. |
+| `CIVICFIX_QWEN_BACKEND` | `mlx` natively. The optional CPU Docker target uses `transformers`. |
+| `CIVICFIX_CLIP_URL`, `CIVICFIX_CLIP_TOKEN` | Address and private shared token for the native OpenCLIP service used by Compose. See [`.env.example`](.env.example). |
+| `CIVICFIX_ANALYSIS_TIMEOUT` | Overall deadline. Defaults to 60 seconds locally and 75 seconds in Compose. |
+| `CIVICFIX_MODEL_LOAD_TIMEOUT`, `CIVICFIX_CLASSIFIER_TIMEOUT`, `CIVICFIX_DESCRIPTION_TIMEOUT` | Worker startup, classification, and description deadlines. Native defaults are 120, 10, and 45 seconds. |
+
+### Run with Docker Compose
+
+Install Docker with the Compose plugin. Start the app, Prometheus, and Grafana
+in fixture mode from the repository root on macOS or Linux.
 
 ```sh
-docker compose up -d --build --wait
+CIVICFIX_MODE=fixture docker compose up -d --build --wait
+docker compose ps
+curl -fsS http://127.0.0.1:8000/api/v1/health/live
 ```
 
-The application is available at
-[http://127.0.0.1:8000](http://127.0.0.1:8000). Prometheus uses port `9090`
-and Grafana uses port `3000`.
+Open [CivicFix](http://127.0.0.1:8000),
+[Prometheus targets](http://127.0.0.1:9090/targets), and
+[the Grafana dashboard](http://127.0.0.1:3000/d/civicfix-module8/civicfix-module-8).
+All three services bind to loopback. Stop them with `docker compose down`.
+The named volume retains draft and feedback data through ordinary restarts.
 
-## Testing
+For a real classifier with the containerized app, follow [section 5](#5-deployment-strategy).
 
-Run the API and inference tests:
+### Verify the installation
+
+Run the API and inference tests, frontend contract checks, unit tests, and
+browser tests from a development checkout. Stop any running app first to free
+ports 8000 and 5173.
 
 ```sh
 .venv-api/bin/python scripts/civicfix.py test
+npm --prefix apps/web run check:contracts
+npm --prefix apps/web run typecheck
+npm --prefix apps/web test
+npm --prefix apps/web run build
+(cd apps/web && npx playwright install chromium webkit && npm run e2e -- workflow.spec.ts)
 ```
 
-Run the frontend checks:
+The [Docker smoke checks](DOCKER.md#verify-and-restart) verify report
+preparation and persistence across restarts. The opt-in real browser suite
+checks report export, routing clarification, and photo rejection with actual
+model workers. [Run the real-model checks](documentation/README.md#real-model-browser-checks)
+
+Submission verification on December 8, 2026 passed 101 API and inference tests,
+10 frontend unit tests, 12 fixture browser tests across Chromium and WebKit, and
+5 real-model Chromium scenarios on Apple Silicon. The standard Compose stack
+served the app and both monitoring services. Real OpenCLIP runs moved the
+prediction, duration, and feedback metrics. Those metrics exclude fixture runs.
+
+## 4. Video demonstration
+
+[Watch or download the narrated CivicFix demo (MP4)](https://github.com/Itz-Viggy/civicfix/releases/download/egn6216-final/CivicFix-System-Demo.mp4)
+
+The screencast starts the app from a terminal, runs a sample pothole report
+with both real models, downloads a reviewed PDF, and shows the API logs and
+Prometheus/Grafana updating. It finishes by uploading a blurred photo and
+showing how the resident can replace it. The sample report stays local.
+[Video and attribution notes](videos/README.md)
+
+## 5. Deployment strategy
+
+The standard stack builds the React/Vite client into a FastAPI image and runs
+it with Prometheus and Grafana. The image runs as a non-root user. Compose
+binds the three exposed ports to loopback and keeps the database and photos in
+a named volume. In real mode, FastAPI calls OpenCLIP on the Mac host through a
+private token-protected bridge. The Docker workflow keeps descriptions manual.
+The native Apple Silicon workflow runs both OpenCLIP and Qwen.
+
+For real Docker deployment, install the API and OpenCLIP environments in
+[section 3](#3-system-entry-point) and stop any app using port 8000. Run the
+following from the repository root in the first terminal.
 
 ```sh
-cd apps/web
-npm run generate:types
-npm run check:contracts
-npm run typecheck
-npm test
-npm run build
+mkdir -p .runtime/module8
+if [ ! -s .runtime/module8/clip.env ]; then
+  (umask 077; printf 'CIVICFIX_CLIP_TOKEN=%s\n' "$(openssl rand -hex 32)" > .runtime/module8/clip.env)
+fi
+set -a
+. ./.runtime/module8/clip.env
+set +a
+CIVICFIX_CLASSIFIER_TIMEOUT=60 .venv-api/bin/python -m uvicorn \
+  services.inference.host_clip:app --host 127.0.0.1 --port 8001 --workers 1 --no-access-log
 ```
 
-Run browser tests after installing the Playwright browsers:
+Start and check Compose in a second terminal.
 
 ```sh
-npx playwright install chromium webkit
-npm run e2e
+docker compose --env-file .runtime/module8/clip.env up -d --build --wait
+docker compose --env-file .runtime/module8/clip.env ps
+curl -fsS http://127.0.0.1:8000/api/v1/capabilities
 ```
 
-Return to the repository root with `cd ../..`.
+Wait for `classifier.status` to report `ready`. The same capabilities response
+reports `description.status` as `unavailable` in this deployment. Open
+[CivicFix](http://127.0.0.1:8000), analyze a sample photo, and enter and confirm
+the description before reviewing the report. Stop Compose with
+`docker compose --env-file .runtime/module8/clip.env down` and stop the host
+worker with <kbd>Ctrl</kbd>+<kbd>C</kbd>. [Dockerfile](Dockerfile) ·
+[Container verification and CPU limits](DOCKER.md)
 
-### Real-model browser checks
+## 6. Monitoring and metrics
 
-The opt-in browser suite uploads a pothole photo, a NASA astronaut portrait,
-and a deliberately blurred copy of the pothole photo. The portrait and blurred
-photo must stop at classification. The clear photo must keep the model
-suggestions and the entered observation in the downloaded report.
+Start the Compose monitoring services with the commands in [section 3](#3-system-entry-point). Prometheus scrapes [`/metrics`](http://127.0.0.1:8000/metrics) every 15 seconds.
+[`/api/v1/health/live`](http://127.0.0.1:8000/api/v1/health/live) checks HTTP
+liveness, and [`/api/v1/capabilities`](http://127.0.0.1:8000/api/v1/capabilities)
+reports model readiness. **UP** in Prometheus confirms the scrape succeeded.
 
-Prepare the two additional test images from the repository root.
+| Metric | What it tells you and when to act |
+| --- | --- |
+| `civicfix_classification_predictions_total` | Counts committed real supported predictions by category. Shows usage and category mix. If a confirmed real prediction leaves the count unchanged, check the scrape target, worker readiness, and backend outcome. |
+| `civicfix_classification_duration_seconds` | Measures OpenCLIP worker time for supported and rejected results. The Grafana panel shows cumulative mean worker time, excluding Qwen and HTTP time. Investigate a sustained rise under a comparable workload or repeated timeouts. |
+| `civicfix_feedback_classification_votes`, `civicfix_feedback_classification_corrections` | Shows voluntary category votes and suggested corrections. Repeated corrections for the same class warrant a review of prompts and representative validation images. |
+| `civicfix_feedback_description_votes` | Shows helpful or inaccurate votes for generated descriptions. Repeated inaccurate votes warrant checking generated claims against labeled images before changing the prompt. |
+| `civicfix_feedback_experience_ratings` | Shows the voluntary 1–5 experience rating distribution. A recurring low-rating pattern warrants reviewing opt-in comments and reproducing the affected workflow. |
 
-```sh
-mkdir -p .runtime/goal-photo-verification
-curl -fL https://raw.githubusercontent.com/scikit-image/scikit-image/v0.25.2/skimage/data/astronaut.png \
-  -o .runtime/goal-photo-verification/astronaut.png
-.venv-api/bin/python - <<'PY'
-from PIL import Image, ImageFilter
+These checks guide manual investigation. The local stack has no automated alerts. Fixture traffic is excluded. Inference counters reset when the app restarts.
+Feedback aggregates cover the latest 30 days and survive restarts in SQLite.
+Voluntary votes come from users who choose to respond and cannot establish
+model accuracy. Residents can also leave an optional comment. Comments stay
+in SQLite and are absent from metrics and routine logs. The backend records
+analysis outcomes and saved feedback types on standard output. Read recent
+comments locally with [the feedback review command](DOCKER.md#review-user-feedback).
 
-with Image.open('data/images/commons-0a68e3b438.jpg') as photo:
-    photo.convert('RGB').filter(ImageFilter.GaussianBlur(32)).save(
-        '.runtime/goal-photo-verification/blurred-pavement.jpg', quality=90)
-PY
-```
+## 7. Project documentation
 
-The [NASA portrait](https://scikit-image.org/docs/stable/api/skimage.data.html#skimage.data.astronaut)
-is public domain. The [pothole photo by Thomas Booker](https://commons.wikimedia.org/wiki/File:A_photo_of_a_pothole_2021-07-11.jpg)
-and its blurred derivative are CC BY-SA 4.0.
+- [Completed AI System Project template, Milestones 5 and 6](documentation/ai-system-project-template.docx)
+- [Revised project proposal](documentation/project-proposal.pdf)
+- [Final project report](documentation/final-report.pdf)
+- [Earlier milestones and Module 8 deployment evidence](documentation/README.md)
+- [Docker and monitoring guide](DOCKER.md)
+- [OpenAPI contract](contracts/openapi.json)
+- [Routing source records](routing/sources.json)
 
-With the local models set up, run the application and browser suite in separate
-terminals.
+## 8. Version control practices
 
-```sh
-CIVICFIX_DATA_DIR=.runtime/real-e2e-app .venv-api/bin/python scripts/civicfix.py dev
-```
+The semester history uses descriptive commits and separate branches for
+dataset preparation, application foundations, model experiments, and the
+reporting workflow. Pull requests on GitHub record the integration of the
+dataset, application foundation, and model experiments.
 
-```sh
-CIVICFIX_E2E_REAL=1 CIVICFIX_E2E_BASE_URL=http://127.0.0.1:5173 \
-  npm --prefix apps/web run e2e -- real.spec.ts --project=chromium
-```
+The submission changes were reviewed against the app's entry points and the
+current OpenAPI schema, then checked in an isolated checkout with fresh
+dependency installations. API, browser, Docker, and secret checks ran before
+publication. The repository's course work is attributed to Vignesh Sundararajan.
+OpenAI Codex helped implement and review changes, curate dataset labels,
+review experimental descriptions, and prepare the submission. The demo
+narration uses a synthesized voice. [Commit history](https://github.com/Itz-Viggy/civicfix/commits/main/)
 
-The suite uses a demonstration location in Gainesville and stops at the local
-download. It makes no external submission.
+## 9. If not applicable
 
-## Configuration
-
-Copy [config/app.example.toml](config/app.example.toml) and set
-`CIVICFIX_CONFIG` to the copied file when custom settings are needed.
-
-Useful environment variables include:
-
-- `CIVICFIX_CONFIG`: path to an application configuration file
-- `CIVICFIX_DATA_DIR`: directory for runtime data
-- `CIVICFIX_MODE=fixture`: enable deterministic fixture behavior
-
-Runtime data is stored in `.runtime/app/` by default. It is not intended for
-source control.
-
-## Data and model behavior
-
-The repository includes a small curated image collection in
-[data/images/](data/images/) with labels in
-[data/labels.csv](data/labels.csv). The collection supports local development
-and experimentation; it is not an official benchmark and does not establish
-production accuracy.
-
-Suggestions are advisory. Users must review and confirm the category,
-description, location, and report text. A photograph alone cannot establish
-facts such as streetlight ownership, illegal dumping, or the cause of a
-problem. When the application cannot verify a required detail, it leaves the
-detail unresolved rather than presenting an unsupported claim.
-
-When two supported categories score closely, the app suggests the higher-scoring
-category and shows the runner-up. The resident can keep or change the category
-and confirms their selection during report review.
-
-The classifier can reject an unrelated photo or request a clearer view before
-generating a description. This decision uses model-specific similarity
-thresholds and can miss valid issues. A rejected draft needs a replacement
-photo before it can proceed.
-
-Routing data, source records, and data-quality notes are available in
-[routing/sources.json](routing/sources.json),
-[docs/DATA_SOURCES.md](docs/DATA_SOURCES.md), and
-[docs/DATA_QUALITY.md](docs/DATA_QUALITY.md).
-
-## Repository layout
-
-```text
-apps/web/       React frontend
-services/api/   FastAPI application
-services/inference/
-                Local inference adapters
-contracts/      OpenAPI contract
-config/         Example application configuration
-data/           Curated images and labels
-evaluation/     Evaluation and smoke-test scripts
-docs/           Detailed technical and data documentation
-```
-
-## Limitations
-
-- Only locations inside the supported Gainesville boundary are accepted.
-- Road issue routing uses the bundled Gainesville street inventory. An off-road
-  pin or conflicting maintenance records require a more precise roadway
-  location. Pothole reports can be directed to the City, Alachua County, or
-  FDOT when the inventory identifies the maintainer.
-- Map tiles and browser GPS require the relevant browser permissions and,
-  for tiles, network access.
-- The external reporting service may require additional fields, authentication,
-  or a separate photo upload.
-- Runtime drafts and photos expire after 24 hours. Cleanup cannot run while
-  the machine is powered off.
-- Submitted feedback stays on this computer for 30 days and detaches from the
-  draft when it is cleared or expires.
-
-## License and attribution
-
-Application code, data, and included photographs may have different terms.
-Review the attribution and license records in
-[docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) before redistributing the
-repository or its images.
+- Separate `src/`, `deployment/`, and `monitoring/` folders would duplicate the
+  existing service and Docker structure. Section 2 identifies the equivalent
+  paths. Kubernetes, a hosted production service, and an automatic deployment
+  pipeline were unnecessary for the local single-machine deployment.
+- The project uses pretrained models and downloads verified public weights
+  during setup. Including those binaries would make ordinary clones much
+  larger. The repository includes the small licensed development collection
+  and its attribution records.
+- CivicFix supports Gainesville nonemergency reports. A pin off the road,
+  conflicting maintenance records, or unclear ownership can require a more
+  precise location or manual review. Model suggestions cannot establish facts
+  such as electrical status, ownership, or whether dumping is illegal.
+- Duplicate detection was deferred because the project lacks a representative
+  history of municipal reports. CivicFix leaves portal authentication, form
+  entry, attachments, and submission to the resident because agency workflows
+  differ. The app has no municipal integration credentials.
+- Photos and drafts expire after 24 hours. Feedback expires after 30 days
+  and detaches from the report when the draft expires or is cleared. Cleanup
+  runs while the app is on or the next time it starts.
+- Map tiles need network access. Residents can enter coordinates manually
+  when tiles or browser location are unavailable. Runtime databases stay out
+  of Git.
+- The source repository has no separate application license. Each bundled
+  photo is distributed under the license or public-domain status in the
+  [photo manifest](data/labels.csv). See the
+  [routing source records](routing/sources.json) for geographic data.
