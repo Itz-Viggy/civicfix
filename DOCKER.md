@@ -125,13 +125,19 @@ build and start it on a free port 8000.
 docker build --target runtime -t civicfix:cpu .
 docker run --rm -d --name civicfix-cpu-fixture -e CIVICFIX_MODE=fixture \
   -p 127.0.0.1:8000:8000 civicfix:cpu
+docker ps --filter name=civicfix-cpu-fixture
+```
+
+When the container status shows `healthy`, run the smoke check and stop the container.
+
+```sh
 docker exec civicfix-cpu-fixture python docker/smoke.py create --fixture
 docker stop civicfix-cpu-fixture
 ```
 
-Allow startup to finish before running the smoke command. To try real CPU
-inference, initialize the pinned weights in a named volume and mount it into the
-runtime. This download requires network access and disk space for the weights.
+To try real CPU inference, initialize the pinned weights in a named volume and
+mount it into the runtime. This download requires network access and disk space
+for the weights.
 
 ```sh
 docker run --rm -v civicfix-cpu-models:/var/lib/civicfix-models \
