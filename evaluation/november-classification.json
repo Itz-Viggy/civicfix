@@ -1,0 +1,389 @@
+[
+  {
+    "id": "commons-04258228ae",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.1899932079249993
+  },
+  {
+    "id": "commons-0a68e3b438",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.054102416965179145
+  },
+  {
+    "id": "commons-0f02ab33ca",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04556024994235486
+  },
+  {
+    "id": "commons-1b000da556",
+    "truth": "leaking_hydrant",
+    "pred": "leaking_hydrant",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.0420718330424279
+  },
+  {
+    "id": "commons-1be7ba9610",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03715091594494879
+  },
+  {
+    "id": "commons-1ce17d43d9",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.037980083958245814
+  },
+  {
+    "id": "commons-2409b4bbcb",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.042660541948862374
+  },
+  {
+    "id": "commons-289e64dab5",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.033368792035616934
+  },
+  {
+    "id": "commons-359e62bbe5",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03246129094623029
+  },
+  {
+    "id": "commons-3e69e554ed",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.043115666951052845
+  },
+  {
+    "id": "commons-47aa637b4d",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03809775004629046
+  },
+  {
+    "id": "commons-4be599b76a",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03869954193942249
+  },
+  {
+    "id": "commons-4c4c4bc5e0",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": "broken_streetlight",
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.035402624984271824
+  },
+  {
+    "id": "commons-5000667ac9",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.036356625030748546
+  },
+  {
+    "id": "commons-53a0d4c79e",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04550687503069639
+  },
+  {
+    "id": "commons-7b78ffad33",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": "pothole",
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.043994665960781276
+  },
+  {
+    "id": "commons-81da3dfe1b",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.041243000072427094
+  },
+  {
+    "id": "commons-84bcb35daa",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04865216603502631
+  },
+  {
+    "id": "commons-8ecf201b0b",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03372237493749708
+  },
+  {
+    "id": "commons-9019e613c0",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04717016697395593
+  },
+  {
+    "id": "commons-91f5ab98d5",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.047121584066189826
+  },
+  {
+    "id": "commons-9271f8fbbf",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.05435591598507017
+  },
+  {
+    "id": "commons-951c65e3fc",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03316450002603233
+  },
+  {
+    "id": "commons-95929b7145",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.040602499968372285
+  },
+  {
+    "id": "commons-9763aaca53",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": "leaking_hydrant",
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04546545899938792
+  },
+  {
+    "id": "commons-a39e024474",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.0444329169113189
+  },
+  {
+    "id": "commons-a3ff7b5c1d",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04710941691882908
+  },
+  {
+    "id": "commons-b1418840a5",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04075387504417449
+  },
+  {
+    "id": "commons-bb9ea4bd37",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04343595798127353
+  },
+  {
+    "id": "commons-be90c97f20",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04330008302349597
+  },
+  {
+    "id": "commons-c9de6a8517",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.044485083082690835
+  },
+  {
+    "id": "commons-c9f45e0429",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04343733296263963
+  },
+  {
+    "id": "commons-d374fa7f87",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.047699375078082085
+  },
+  {
+    "id": "commons-d5575814f4",
+    "truth": "leaking_hydrant",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03304462495725602
+  },
+  {
+    "id": "commons-d6849d80e8",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03579400002490729
+  },
+  {
+    "id": "commons-d86039e488",
+    "truth": "leaking_hydrant",
+    "pred": "leaking_hydrant",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04516558302566409
+  },
+  {
+    "id": "commons-dbe1344c9f",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.05163670901674777
+  },
+  {
+    "id": "commons-dca2e40d63",
+    "truth": "illegal_dumping",
+    "pred": "illegal_dumping",
+    "outcome": "supported",
+    "alternative": "damaged_sign",
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.049570417031645775
+  },
+  {
+    "id": "commons-ddf392a527",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.049466334050521255
+  },
+  {
+    "id": "commons-dfd2cf17b6",
+    "truth": "pothole",
+    "pred": "pothole",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04559395904652774
+  },
+  {
+    "id": "commons-e6dea1ae8d",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.033484125044196844
+  },
+  {
+    "id": "commons-eddb29d0cf",
+    "truth": "broken_streetlight",
+    "pred": "broken_streetlight",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.04772250005044043
+  },
+  {
+    "id": "commons-f5eb1a435d",
+    "truth": "damaged_sign",
+    "pred": "damaged_sign",
+    "outcome": "supported",
+    "alternative": null,
+    "policy": "app-clip-review-v2",
+    "worker_s": 0.03625033306889236
+  }
+]

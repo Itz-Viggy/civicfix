@@ -90,7 +90,7 @@ def retrieve_dataset(config_path: Path, destination: Path, mode: str | None = No
     if destination.exists() and any(destination.iterdir()):
         raise ValueError("Retrieval requires an empty directory; do not reuse unvalidated cache")
     destination.mkdir(parents=True, exist_ok=True)
-    token = _credential() if mode == "github" else None
+    token = _credential() if mode == "github" and cfg["private"] else None
     if mode == "github" and cfg["private"] and not token:
         raise RuntimeError("Private dataset needs gh auth login or GITHUB_TOKEN with read access")
     manifest = destination / "labels.csv"

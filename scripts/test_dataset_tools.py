@@ -59,9 +59,12 @@ class RetrievalIntegrity(unittest.TestCase):
 
     def test_private_access_missing_fails(self):
         from unittest.mock import patch
+        self.config["private"] = True
+        config = self.temp / "dataset_config.json"
+        config.write_text(json.dumps(self.config))
         with patch("scripts.dataset_tools._credential", return_value=None):
             with self.assertRaisesRegex(RuntimeError, "read access"):
-                retrieve_dataset(self.root / "data/dataset_config.json", self.temp / "run", mode="github")
+                retrieve_dataset(config, self.temp / "run", mode="github")
 
 
 if __name__ == "__main__":

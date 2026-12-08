@@ -21,8 +21,11 @@ model-weights/
 *.safetensors
 *.gguf
 
-# Private planning and reference material stays local.
-/docs/
+# Publish only the reviewed documentation index and course artifacts.
+/docs/*
+!/docs/README.md
+!/docs/course/
+/output/
 # Local application build and test outputs.
 apps/web/dist/
 apps/web/test-results/
