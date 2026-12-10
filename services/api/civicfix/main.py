@@ -2,6 +2,7 @@
 from __future__ import annotations
 import asyncio, hashlib, json, math, os, secrets, time, uuid
 from contextlib import asynccontextmanager, suppress
+import logging
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -27,6 +28,7 @@ from .report_text import compose_report
 # Entire requests are bounded before parsing; originals never spill to OS temp.
 MultiPartParser.spool_max_size=MAX_REQUEST
 disable_created_metrics()
+logger = logging.getLogger('uvicorn.error.civicfix')
 
 MESSAGE='Your report is ready for manual submission. It has not been sent to an authority.'
 def uid(): return str(uuid.uuid4())
@@ -455,6 +457,9 @@ def create_app(data_dir=None,mode=None,manager=None):
                     if c and c['status']=='ok' and not rejection and d['_edits']['category']==edits['category'] and d['field_sources']['category']!='user':d['category']=c['result']['predicted_category'];d['field_sources']['category']='clip';d['route']=None
                     invalidate(d);changed(d);save(row,d)
                     j=json.loads(job.content);j.update(status=status,stage='finished',finished_at=stamp(now()),classifier=c,description=v,reason_codes=a['reason_codes']);job.content=encode(j)
+                logger.info('analysis_finished mode=%s status=%s classifier=%s description=%s',
+                            cfg.mode, status, (c or {}).get('result', {}).get('outcome', 'unavailable'),
+                            v['status'] if v else 'skipped')
                 if cfg.mode == 'real' and c:
                     duration = real_clip_duration(c)
                     if duration is not None:
@@ -567,7 +572,9 @@ def create_app(data_dir=None,mode=None,manager=None):
                                   retry_after=max(1, math.ceil(start + FEEDBACK_WINDOW - submitted_at)))
                 owner_session.feedback_count += 1
                 db.add(FeedbackRow(**values, **payload))
-                return feedback_state(db, id, job_id, executions)
+                state = feedback_state(db, id, job_id, executions)
+            logger.info('feedback_saved kind=%s simulated=%s', body.kind, values['simulated'])
+            return state
 
     @app.post('/api/v1/drafts/{id}/manual-resolution',response_model=DraftResponse)
     async def manual(id:str,request:Request,body:Resolve):

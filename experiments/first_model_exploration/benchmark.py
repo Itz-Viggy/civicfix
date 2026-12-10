@@ -154,11 +154,13 @@ class Runtime:
     def set_prompts(self, prompts):
         start = time.perf_counter()
         texts = [t for c in CATEGORIES for t in prompts["prompts"][c]]
-        with self.torch.inference_mode():
-            vectors = self.model.encode_text(self.tokenizer(texts)).float()
-            vectors = self._normalize(vectors)
-            self.prototypes = self._normalize(vectors.reshape(5, 3, -1).mean(dim=1))
+        vectors = self.encode_prompts(texts)
+        self.prototypes = self._normalize(vectors.reshape(5, 3, -1).mean(dim=1))
         return time.perf_counter() - start
+
+    def encode_prompts(self, texts):
+        with self.torch.inference_mode():
+            return self._normalize(self.model.encode_text(self.tokenizer(texts)).float())
 
     def _normalize(self, vectors):
         norm = vectors.norm(dim=-1, keepdim=True)
@@ -168,12 +170,16 @@ class Runtime:
 
     def classify(self, image: Image.Image):
         """Receives pixels only, never the filename, ID, label or source metadata."""
+        values, tensor_shape, feature_shape = self.score_image(image, self.prototypes)
+        return classify_scores(values), tensor_shape, feature_shape
+
+    def score_image(self, image: Image.Image, prototypes):
         tensor = self.preprocess(image.convert("RGB")).unsqueeze(0)
         with self.torch.inference_mode():
             feature = self._normalize(self.model.encode_image(tensor).float())
-            values = (feature @ self.prototypes.T).squeeze(0).tolist()
+            values = (feature @ prototypes.T).squeeze(0).tolist()
         self.calls += 1
-        return classify_scores(values), list(tensor.shape), list(feature.shape)
+        return values, list(tensor.shape), list(feature.shape)
 
 
 def evaluate(rows, truth: pd.DataFrame):

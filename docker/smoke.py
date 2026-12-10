@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 import time
 import httpx
 
@@ -12,6 +13,7 @@ p.add_argument('phase', choices=['create', 'verify', 'delete'])
 mode = p.add_mutually_exclusive_group()
 mode.add_argument('--fixture', action='store_true')
 mode.add_argument('--clip-only', action='store_true')
+p.add_argument('--feedback', action='store_true', help='Submit test feedback in the isolated smoke database')
 args = p.parse_args()
 state = Path(os.getenv('CIVICFIX_DATA_DIR', '/var/lib/civicfix')) / '.docker-smoke.json'
 c = httpx.Client(base_url='http://127.0.0.1:8000', headers={'Origin':'http://127.0.0.1:8000'}, timeout=30)
@@ -73,6 +75,21 @@ if args.phase == 'create':
         assert description['status'] == 'ok' and description['metadata']['simulated'] == args.fixture, description
         DescriptionResult.model_validate(description['result'])
         print(f'Both model stages verified; simulated={args.fixture}; elapsed={time.monotonic()-started:.1f}s')
+
+    feedback = []
+    if args.feedback:
+        job_id = analysis['job_id']
+        vote = {'kind': 'classification', 'job_id': job_id, 'verdict': 'correct'}
+        if classifier['result']['predicted_category'] != 'pothole':
+            vote.update(verdict='incorrect', suggested_category='pothole')
+        assert call('POST', base+'/feedback', json=vote)['classification'] == 'submitted'
+        feedback.append(vote)
+        if args.clip_only:
+            assert call('GET', base+'/feedback')['description'] == 'unavailable'
+        elif description['result']['suggested_description']:
+            vote = {'kind': 'description', 'job_id': job_id, 'verdict': 'helpful'}
+            assert call('POST', base+'/feedback', json=vote)['description'] == 'submitted'
+            feedback.append(vote)
     mutate('PATCH','',json={'category':'pothole','description':'A hole with broken pavement is visible beside a square metal cover.'})
     mutate('POST','/manual-resolution',json={'reason':'Reviewed the test photo and corrected uncertain details.','acknowledged':True})
     mutate('POST','/destination',json={})
@@ -82,9 +99,18 @@ if args.phase == 'create':
     photo=call('GET',base+'/photo/download')
     prepared_text = call('GET', base+'/prepared.txt')
     assert prepared_text
+    feedback_ids = []
+    if args.feedback:
+        rating = {'kind': 'experience', 'rating': 5, 'comment': 'Feedback integration test.'}
+        assert call('POST', base+'/feedback', json=rating)['experience'] == 'submitted'
+        feedback.append(rating)
+        with sqlite3.connect((state.parent/'civicfix.sqlite3').as_uri()+'?mode=ro', uri=True) as db:
+            feedback_ids = [row[0] for row in db.execute('SELECT id FROM feedback WHERE draft_id=? OR job_id=?', (d['id'], job_id))]
+        assert len(feedback_ids) == len(feedback)
     state.write_text(json.dumps({'id': d['id'], 'cookie': c.cookies.get('civicfix_session'), 'csrf': token,
                                  'photo_sha256': hashlib.sha256(photo).hexdigest(),
-                                 'text_sha256': hashlib.sha256(prepared_text).hexdigest()}))
+                                 'text_sha256': hashlib.sha256(prepared_text).hexdigest(),
+                                 'feedback': feedback, 'feedback_ids': feedback_ids}))
     state.chmod(0o600)
     print('Report prepared; persistence probe saved')
 else:
@@ -100,9 +126,21 @@ else:
     if 'text_sha256' in saved:
         assert hashlib.sha256(prepared_text).hexdigest() == saved['text_sha256']
     print('Persisted session, prepared draft, text and photo verified')
+    if saved.get('feedback'):
+        feedback_state = call('GET', base+'/feedback')
+        for payload in saved['feedback']:
+            assert feedback_state[payload['kind']] == 'submitted'
+            assert c.post(base+'/feedback', json=payload).status_code == 200
+        print('Persisted feedback and idempotent retries verified')
     if args.phase=='delete':
         call('DELETE',base)
         assert c.get(base).status_code==404
         assert c.get(base+'/photo').status_code==404
+        if saved.get('feedback'):
+            assert c.get(base+'/feedback').status_code == 404
+            with sqlite3.connect((state.parent/'civicfix.sqlite3').as_uri()+'?mode=ro', uri=True) as db:
+                for feedback_id in saved['feedback_ids']:
+                    assert db.execute('SELECT draft_id, job_id FROM feedback WHERE id=?', (feedback_id,)).fetchone() == (None, None)
+            print('Saved feedback detached from the deleted draft and jobs')
         state.unlink()
         print('Test draft and photo access deleted')

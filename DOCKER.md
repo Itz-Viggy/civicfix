@@ -1,10 +1,22 @@
-# CivicFix Module 8 with Docker
+# Run CivicFix with Docker
 
-Docker Compose runs the existing React/FastAPI app, Prometheus, and Grafana. The app image uses SQLite and contains only application dependencies. OpenCLIP runs on the same Mac in the native environment. The demo accepts real CLIP suggestions and uses the existing manual confirmation flow for descriptions.
+Docker Compose runs the React/FastAPI app, Prometheus, and Grafana. The app image uses SQLite and contains the application dependencies. Fixture mode runs without model weights. Real mode connects the app to OpenCLIP running natively on a Mac. The resident enters and confirms the description manually in this deployment.
 
-## Start on macOS with Docker Desktop
+## Start in fixture mode
 
-Run from the repository root. Use the API and native CLIP environments in [README](README.md#local-application). On an existing checkout, refresh the API environment for the metrics dependency.
+Install Docker with Compose and run these commands from the repository root on macOS or Linux.
+
+```sh
+CIVICFIX_MODE=fixture docker compose up -d --build --wait
+docker compose ps
+curl -fsS http://127.0.0.1:8000/api/v1/health/live
+```
+
+Open [CivicFix](http://127.0.0.1:8000), [Prometheus targets](http://127.0.0.1:9090/targets), and [Grafana](http://127.0.0.1:3000/d/civicfix-module8/civicfix-module-8). Fixture predictions and votes are simulated and excluded from model and feedback metrics. Stop with `docker compose down` before using the same ports for the real deployment.
+
+## Start real OpenCLIP on macOS with Docker Desktop
+
+Run from the repository root. Install the API and native CLIP environments from the [local setup instructions](README.md#3-system-entry-point). The standard Docker target needs only the CLIP environment on the host. On an existing checkout, refresh the API environment from its lock file.
 
 ```sh
 .venv-api/bin/python -m pip install -r services/api/requirements.lock
@@ -34,7 +46,7 @@ curl -fsS http://127.0.0.1:8000/api/v1/health/live
 curl -fsS http://127.0.0.1:8000/api/v1/capabilities
 ```
 
-- **CivicFix** at [127.0.0.1:8000](http://127.0.0.1:8000). Wait for `classifier.status` to be `ready`. Select **Analyze photo** after uploading a JPEG and confirming a location inside Gainesville. **Original AI suggestions** displays the CLIP category. With Qwen unavailable, enter a factual description and use **Confirm my category and description** before proceeding to review.
+- **CivicFix** at [127.0.0.1:8000](http://127.0.0.1:8000). Wait for `classifier.status` to be `ready` in the capabilities response. `description.status` is `unavailable` and aggregate `ready` remains `false` in this deployment. Select **Analyze photo** after uploading a JPEG and confirming a location inside Gainesville. **Original AI suggestions** displays the CLIP category. Enter a factual description and use **Confirm my category and description** before proceeding to review.
 - **Prometheus** at [127.0.0.1:9090/targets](http://127.0.0.1:9090/targets). It scrapes `app:8000/metrics` every 15 seconds. Target **UP** confirms scraping. The classifier status is separate.
 - **Grafana** at [127.0.0.1:3000/d/civicfix-module8/civicfix-module-8](http://127.0.0.1:3000/d/civicfix-module8/civicfix-module-8). This loopback instance has anonymous Viewer access to the provisioned dashboard. The category panel counts real committed predictions. The processing-time panel shows the cumulative mean CLIP worker duration in seconds.
 
@@ -56,16 +68,16 @@ compose exec -T app python docker/smoke.py delete
 
 The smoke uses one real CLIP result and manual report details. Verification checks the same unexpired session, draft, prepared text, and photo. The named `app-data` volume retains SQLite and photos across normal restarts and `down`. Drafts still expire after 24 hours. `down -v` deletes the app data. App metric counters start at zero after an app restart, so keep the app running through both demo batches.
 
-For the labeled fixture browser suite, stop the main stack first to free port 8000. Use an isolated project.
+For the labeled fixture browser suite, stop the main stack first to free port 8000. Use an isolated project. These commands build the test image with Chromium and WebKit.
 
 ```sh
 CIVICFIX_MODE=fixture docker compose -p civicfix-fixture up -d --build --wait app
 CIVICFIX_MODE=fixture docker compose -p civicfix-fixture --profile test \
-  run --rm browser-test npm run e2e -- workflow.spec.ts
+  run --build --rm browser-test npm run e2e -- workflow.spec.ts
 docker compose -p civicfix-fixture down
 ```
 
-Fixture predictions and feedback are excluded from the dashboard. Stop the demo with `compose down` and stop the native wrapper with Ctrl+C.
+Fixture predictions and feedback are excluded from the dashboard. Stop the real stack with `compose down` and stop the native wrapper with Ctrl+C. Use `compose logs -f app` to follow startup, analysis outcomes, and saved feedback types. Logs omit resident report content and feedback comments.
 
 ## Review user feedback
 
@@ -103,8 +115,51 @@ For an isolated real CLIP run, use `create --clip-only --feedback`. The smoke
 checks that classification feedback is available while Qwen is unavailable. After
 the next Prometheus scrape, Grafana shows the test vote and rating.
 
-## Prior verification of the legacy Docker runtime
+## Optional CPU runtime image
 
-Verified on Linux arm64 in Docker Desktop: production image build; isolated CPU runtime imports; all 27 API/inference tests; all 6 frontend unit tests; frontend type/build/contract checks; all 6 Chromium/mobile-WebKit browser scenarios against the built frontend; simulated HTTP preparation/download/deletion; and SQLite/session/photo persistence across container restart and recreation. Linux amd64 dependency resolution was checked, but an amd64 image was not executed.
+The `runtime` Docker target bundles the pinned CPU dependencies for both models.
+Its health check waits for both worker processes. For a fixture-only smoke check,
+build and start it on a free port 8000.
 
-Public models downloaded into a fresh named volume and passed the pinned hash checks. Cache reuse also passed with networking disabled and the model volume mounted read-only. Both real workers reached readiness with networking disabled. Real CLIP classified the existing pothole photo successfully. With Docker allocated 20 GiB on this 24-GiB Mac, Qwen was killed during generation; the container's `memory.events` reported `oom_kill=1`. **The full real description/report workflow has not passed on this machine.** Successful simulated tests do not establish real inference success. This historical result applies to the legacy two-model runtime.
+```sh
+docker build --target runtime -t civicfix:cpu .
+docker run --rm -d --name civicfix-cpu-fixture -e CIVICFIX_MODE=fixture \
+  -p 127.0.0.1:8000:8000 civicfix:cpu
+docker ps --filter name=civicfix-cpu-fixture
+```
+
+When the container status shows `healthy`, run the smoke check and stop the container.
+
+```sh
+docker exec civicfix-cpu-fixture python docker/smoke.py create --fixture
+docker stop civicfix-cpu-fixture
+```
+
+To try real CPU inference, initialize the pinned weights in a named volume and
+mount it into the runtime. This download requires network access and disk space
+for the weights.
+
+```sh
+docker run --rm -v civicfix-cpu-models:/var/lib/civicfix-models \
+  civicfix:cpu python -m services.inference.initialize
+docker run --rm --name civicfix-cpu \
+  -v civicfix-cpu-models:/var/lib/civicfix-models:ro \
+  -v civicfix-cpu-data:/var/lib/civicfix \
+  -p 127.0.0.1:8000:8000 civicfix:cpu
+```
+
+For real description generation on Apple Silicon, use the [native MLX setup](README.md#3-system-entry-point). The CPU image requires enough memory for both CPU workers and their generation workload.
+
+### Earlier CPU runtime verification
+
+The earlier Linux arm64 run on Docker Desktop passed the production build,
+isolated CPU imports, API and frontend tests, browser tests, and draft
+persistence across container restarts and recreation. Linux amd64 verification
+covered dependency resolution only.
+
+Public weights passed hash verification in a fresh named volume. Both workers
+reached readiness offline, and real CLIP classified the pothole photo. The
+earlier real CPU Qwen generation failed with an out-of-memory kill when Docker
+had 20 GiB on a 24 GB Mac. The supported two-model demonstration uses native
+MLX. The [Module 8 write-up](documentation/module-8-deployment.pdf) covers the
+standard real Compose deployment with native OpenCLIP.
